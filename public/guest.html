@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>Свояк — Игрок</title>
+  <link rel="stylesheet" href="/css/main.css" />
+  <style>
+    body {
+      display: flex;
+      flex-direction: column;
+      min-height: 100%;
+      min-height: 100dvh;
+      padding: 16px;
+      background:
+        radial-gradient(ellipse at 50% 0%, rgba(26, 92, 58, .22), transparent 50%),
+        var(--bg);
+    }
+    .join-screen, .play-screen {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 20px;
+      text-align: center;
+    }
+    .play-screen { justify-content: space-between; padding-bottom: 24px; }
+    .name-input {
+      width: min(280px, 90vw);
+      font-size: 20px;
+      text-align: center;
+      padding: 14px;
+      font-weight: 600;
+    }
+    .status-line {
+      font-size: 15px;
+      color: var(--text-dim);
+      min-height: 24px;
+    }
+    .status-line.big {
+      font-size: 20px;
+      font-weight: 700;
+      color: var(--cream);
+    }
+    .top-info {
+      width: 100%;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+    .my-score {
+      font-size: 28px;
+      font-weight: 800;
+      color: var(--gold);
+      font-variant-numeric: tabular-nums;
+    }
+    .buzz-wrap {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+    }
+    .final-bet-box {
+      width: min(320px, 92vw);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      align-items: center;
+    }
+    .final-bet-box input {
+      width: 100%;
+      font-size: 24px;
+      text-align: center;
+      font-weight: 700;
+    }
+  </style>
+</head>
+<body>
+  <div id="joinScreen" class="join-screen">
+    <div>
+      <div style="font-size:28px;font-weight:900;margin-bottom:4px">СВОЯК <span class="gold">НГ</span></div>
+      <div class="dim" id="joinCode">Код: —</div>
+    </div>
+    <input class="name-input" id="nameInput" maxlength="24" placeholder="Ваше имя" autocomplete="off" />
+    <button class="btn btn-gold btn-lg" id="btnJoin">Войти в игру</button>
+    <div class="status-line" id="joinError"></div>
+  </div>
+
+  <div id="playScreen" class="play-screen hidden">
+    <div class="top-info">
+      <div>
+        <div style="font-weight:700" id="myName">—</div>
+        <div class="dim" style="font-size:13px" id="phaseText">—</div>
+      </div>
+      <div class="my-score" id="myScore">0</div>
+    </div>
+
+    <div class="buzz-wrap">
+      <button class="buzz-btn" id="buzzBtn" disabled>ЖМИ!</button>
+    </div>
+
+    <div class="status-line big" id="statusText">Ожидание…</div>
+
+    <div id="finalBox" class="final-bet-box hidden">
+      <div class="dim">Ваша ставка (макс. <span id="maxBet">0</span>)</div>
+      <input type="number" id="betInput" min="0" value="0" />
+      <button class="btn btn-primary w-full" id="btnBet">Поставить</button>
+      <input class="name-input" id="answerInput" placeholder="Ваш ответ" style="display:none" />
+      <button class="btn btn-gold w-full hidden" id="btnAnswer">Отправить ответ</button>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/js/client.js"></script>
+  <script>
+    const q = getQuery();
+    const code = (q.code || '').toUpperCase();
+    const SESSION_KEY = 'svoyak_session_' + code;
+
+    let state = null;
+    let me = null;
+    const socket = connectSocket();
+
+    const joinScreen = $('#joinScreen');
+    const playScreen = $('#playScreen');
+    const nameInput = $('#nameInput');
+    const btnJoin = $('#btnJoin');
+    const joinError = $('#joinError');
+    const joinCode = $('#joinCode');
+    const buzzBtn = $('#buzzBtn');
+    const statusText = $('#statusText');
+    const phaseText = $('#phaseText');
+    const myName = $('#myName');
+    const myScore = $('#myScore');
+    const finalBox = $('#finalBox');
+    const betInput = $('#betInput');
+    const btnBet = $('#btnBet');
+    const maxBet = $('#maxBet');
+    const answerInput = $('#answerInput');
+    const btnAnswer = $('#btnAnswer');
+
+    joinCode.textContent = code ? `Код: ${code}` : 'Нет кода комнаты';
+
+    const saved = loadSession(SESSION_KEY);
+    if (saved?.playerId && saved?.sessionToken && code) {
+      socket.emit('join', {
+        code, role: 'guest',
+        playerId: saved.playerId,
+        sessionToken: saved.sessionToken
+      }, (res) => {
+        if (res?.ok) {
+          me = res.player;
+          state = res.state;
+          enterPlay();
+        }
+      });
+    }
+
+    btnJoin.onclick = () => {
+      const name = (nameInput.value || '').trim();
+      if (!name) { joinError.textContent = 'Введите имя'; return; }
+      if (!code) { joinError.textContent = 'Нет кода комнаты'; return; }
+      btnJoin.disabled = true;
+      socket.emit('join', { code, role: 'guest', name }, (res) => {
+        btnJoin.disabled = false;
+        if (!res?.ok) {
+          joinError.textContent = res?.error || 'Ошибка';
+          return;
+        }
+        me = res.player;
+        state = res.state;
+        saveSession(SESSION_KEY, { playerId: me.id, sessionToken: me.sessionToken, name: me.name });
+        enterPlay();
+      });
+    };
+
+    nameInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') btnJoin.click(); });
+
+    function enterPlay() {
+      joinScreen.classList.add('hidden');
+      playScreen.classList.remove('hidden');
+      myName.textContent = me.name;
+      render();
+    }
+
+    socket.on('state', (s) => {
+      state = s;
+      if (me && state.players) {
+        const p = state.players.find(x => x.id === me.id);
+        if (p) { me.score = p.score; myScore.textContent = formatScore(p.score); }
+      }
+      render();
+    });
+
+    buzzBtn.addEventListener('click', () => {
+      if (buzzBtn.disabled) return;
+      vibrate(50);
+      socket.emit('guest:buzz', {}, (res) => {
+        if (res?.ok) {
+          buzzBtn.classList.add('won');
+          buzzBtn.textContent = 'ТЫ!';
+          statusText.textContent = 'Ты первый! Отвечай.';
+          vibrate([40, 30, 40]);
+        } else if (res?.status === 'taken') {
+          buzzBtn.classList.add('taken');
+          buzzBtn.textContent = 'ЗАНЯТО';
+          statusText.textContent = 'Уже занято';
+        }
+      });
+    });
+
+    btnBet.onclick = () => {
+      const amount = Number(betInput.value) || 0;
+      socket.emit('guest:finalBet', { amount }, (res) => {
+        if (res?.ok) statusText.textContent = `Ставка: ${amount}`;
+        else statusText.textContent = res?.error || 'Ошибка ставки';
+      });
+    };
+
+    btnAnswer.onclick = () => {
+      socket.emit('guest:finalAnswer', { answer: answerInput.value }, (res) => {
+        if (res?.ok) statusText.textContent = 'Ответ отправлен';
+      });
+    };
+
+    function render() {
+      if (!state || !me) return;
+      phaseText.textContent = phaseLabel(state.phase);
+      myScore.textContent = formatScore(me.score);
+
+      const isBuzz = state.phase === 'buzzer' && state.buzzerOpen;
+      const iAmWinner = state.buzzWinnerId === me.id;
+      const someoneElse = state.buzzWinnerId && state.buzzWinnerId !== me.id;
+
+      buzzBtn.classList.remove('won', 'taken');
+      buzzBtn.disabled = true;
+
+      if (state.phase === 'final_bets') {
+        finalBox.classList.remove('hidden');
+        buzzBtn.style.display = 'none';
+        maxBet.textContent = Math.max(0, me.score);
+        betInput.max = Math.max(0, me.score);
+        answerInput.style.display = 'none';
+        btnAnswer.classList.add('hidden');
+        statusText.textContent = 'Сделайте ставку';
+      } else if (state.phase === 'final_answers' || state.phase === 'final_question') {
+        finalBox.classList.remove('hidden');
+        buzzBtn.style.display = 'none';
+        answerInput.style.display = 'block';
+        btnAnswer.classList.remove('hidden');
+        statusText.textContent = state.final?.question ? 'Введите ответ' : 'Ждите вопрос';
+      } else if (state.phase === 'finished') {
+        finalBox.classList.add('hidden');
+        buzzBtn.style.display = 'none';
+        statusText.textContent = 'Игра окончена!';
+      } else {
+        finalBox.classList.add('hidden');
+        buzzBtn.style.display = '';
+        if (iAmWinner) {
+          buzzBtn.disabled = true;
+          buzzBtn.classList.add('won');
+          buzzBtn.textContent = 'ТЫ!';
+          statusText.textContent = 'Ты первый! Отвечай.';
+        } else if (someoneElse) {
+          buzzBtn.disabled = true;
+          buzzBtn.classList.add('taken');
+          buzzBtn.textContent = 'ЗАНЯТО';
+          statusText.textContent = `Отвечает: ${state.buzzWinnerName || '…'}`;
+        } else if (isBuzz) {
+          buzzBtn.disabled = false;
+          buzzBtn.textContent = 'ЖМИ!';
+          statusText.textContent = 'Кнопка открыта!';
+        } else if (state.phase === 'answering') {
+          buzzBtn.disabled = true;
+          buzzBtn.textContent = '…';
+          statusText.textContent = state.buzzWinnerName ? `Отвечает: ${state.buzzWinnerName}` : 'Ответ…';
+        } else if (state.phase === 'question' || state.phase === 'revealed') {
+          buzzBtn.disabled = true;
+          buzzBtn.textContent = 'ЖДИ';
+          statusText.textContent = state.answerRevealed ? 'Ответ на экране' : 'Вопрос на экране';
+        } else {
+          buzzBtn.disabled = true;
+          buzzBtn.textContent = 'ЖДИ';
+          statusText.textContent = state.phase === 'lobby' ? 'Ждём старта' : 'Выбор вопроса';
+        }
+      }
+    }
+  </script>
+</body>
+</html>
