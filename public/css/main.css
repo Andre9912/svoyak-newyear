@@ -106,9 +106,10 @@ h1, h2, h3 { font-weight: 700; letter-spacing: -.01em; }
 .board-cell.played {
   opacity: .25; color: var(--text-muted); background: var(--bg-elevated); border-color: var(--border-soft);
 }
-.board-cell.special-cat::after { content: 'CAT'; font-size: .45em; margin-left: 4px; opacity: .7; }
-.board-cell.special-auction::after { content: 'AUC'; font-size: .45em; margin-left: 4px; opacity: .7; }
-.board-cell.special-double::after { content: 'x2'; font-size: .5em; margin-left: 4px; opacity: .8; }
+/* Модификаторы только у ведущего */
+.host-board .board-cell.special-cat::after { content: '◉'; font-size: .45em; margin-left: 4px; opacity: .55; }
+.host-board .board-cell.special-auction::after { content: '▲'; font-size: .45em; margin-left: 4px; opacity: .55; }
+.host-board .board-cell.special-double::after { content: '×2'; font-size: .45em; margin-left: 4px; opacity: .55; }
 .board-cell.clickable { cursor: pointer; }
 .board-cell.clickable:hover:not(.played) { filter: brightness(1.15); transform: scale(1.03); }
 
