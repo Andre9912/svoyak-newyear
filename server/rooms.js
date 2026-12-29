@@ -1,0 +1,393 @@
+/**
+ * Игровая логика комнат
+ */
+const { v4: uuidv4 } = require('uuid');
+const { createDefaultPack } = require('./defaultPack');
+
+const rooms = new Map();
+
+function generateCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let code = '';
+  for (let i = 0; i < 5; i++) code += chars[Math.floor(Math.random() * chars.length)];
+  if (rooms.has(code)) return generateCode();
+  return code;
+}
+
+function createRoom(title = 'Новогодний Свояк') {
+  const code = generateCode();
+  const room = new Room(code, title);
+  rooms.set(code, room);
+  return room;
+}
+
+function getRoom(code) {
+  if (!code) return null;
+  return rooms.get(String(code).toUpperCase()) || null;
+}
+
+function getAllRooms() { return Array.from(rooms.values()); }
+function deleteRoom(code) { rooms.delete(String(code).toUpperCase()); }
+
+class Room {
+  constructor(code, title) {
+    this.code = code;
+    this.title = title;
+    this.hostToken = uuidv4();
+    this.createdAt = Date.now();
+    this.players = new Map();
+    this.maxPlayers = 8;
+    this.pack = createDefaultPack();
+    this.roundIndex = 0;
+    this.phase = 'lobby';
+    this.chooserId = null;
+    this.current = null;
+    this.buzzerOpen = false;
+    this.buzzWinnerId = null;
+    this.excludedFromBuzz = new Set();
+    this.answerRevealed = false;
+    this.finalBets = new Map();
+    this.finalAnswers = new Map();
+    this.finalLocked = false;
+    this.finalJudged = new Map();
+    this.history = [];
+  }
+
+  log(action, data = {}) {
+    this.history.push({ t: Date.now(), action, ...data });
+    if (this.history.length > 200) this.history.shift();
+  }
+
+  addPlayer(name) {
+    if (this.players.size >= this.maxPlayers) return { ok: false, error: 'Комната заполнена (макс. 8)' };
+    const lower = name.toLowerCase();
+    for (const p of this.players.values()) {
+      if (p.name.toLowerCase() === lower) return { ok: false, error: 'Такое имя уже занято' };
+    }
+    const id = uuidv4();
+    const player = { id, name, score: 0, sessionToken: uuidv4(), online: true, joinedAt: Date.now() };
+    this.players.set(id, player);
+    if (!this.chooserId) this.chooserId = id;
+    this.log('player_join', { playerId: id, name });
+    return { ok: true, player };
+  }
+
+  reconnectPlayer(id, sessionToken) {
+    const p = this.players.get(id);
+    if (p && p.sessionToken === sessionToken) { p.online = true; return p; }
+    return null;
+  }
+
+  setPlayerOnline(id, online) { const p = this.players.get(id); if (p) p.online = online; }
+
+  removePlayer(id) {
+    if (!this.players.has(id)) return { ok: false, error: 'Игрок не найден' };
+    this.players.delete(id);
+    if (this.chooserId === id) this.chooserId = this.players.keys().next().value || null;
+    this.log('player_remove', { playerId: id });
+    return { ok: true };
+  }
+
+  renamePlayer(id, name) {
+    const p = this.players.get(id);
+    if (!p) return { ok: false, error: 'Игрок не найден' };
+    if (!name || !String(name).trim()) return { ok: false, error: 'Пустое имя' };
+    const n = String(name).trim().slice(0, 24);
+    for (const other of this.players.values()) {
+      if (other.id !== id && other.name.toLowerCase() === n.toLowerCase()) return { ok: false, error: 'Имя занято' };
+    }
+    p.name = n;
+    return { ok: true };
+  }
+
+  setScore(id, score) {
+    const p = this.players.get(id);
+    if (!p) return { ok: false, error: 'Игрок не найден' };
+    const s = Number(score);
+    if (!Number.isFinite(s)) return { ok: false, error: 'Некорректный счёт' };
+    p.score = Math.round(s);
+    return { ok: true };
+  }
+
+  setChooser(id) { if (id && this.players.has(id)) this.chooserId = id; }
+
+  startGame() {
+    this.phase = 'playing';
+    this.roundIndex = 0;
+    this.current = null;
+    this.buzzerOpen = false;
+    this.buzzWinnerId = null;
+    this.excludedFromBuzz.clear();
+    this.answerRevealed = false;
+    if (!this.chooserId && this.players.size) this.chooserId = this.players.keys().next().value;
+    this.log('game_start');
+  }
+
+  setRound(idx) {
+    const rounds = this.pack.rounds || [];
+    if (idx < 0 || idx >= rounds.length) return;
+    this.roundIndex = idx;
+    this.current = null;
+    this.phase = 'playing';
+    this.buzzerOpen = false;
+    this.buzzWinnerId = null;
+    this.excludedFromBuzz.clear();
+    this.answerRevealed = false;
+  }
+
+  loadPack(pack) {
+    if (!pack || !pack.rounds || !Array.isArray(pack.rounds)) return { ok: false, error: 'Некорректный пакет' };
+    this.pack = pack;
+    this.roundIndex = 0;
+    this.current = null;
+    this.phase = 'lobby';
+    return { ok: true };
+  }
+
+  selectQuestion(catIdx, qIdx) {
+    const round = this.pack.rounds[this.roundIndex];
+    if (!round) return { ok: false, error: 'Нет раунда' };
+    const cat = round.categories[catIdx];
+    if (!cat) return { ok: false, error: 'Нет категории' };
+    const q = cat.questions[qIdx];
+    if (!q) return { ok: false, error: 'Нет вопроса' };
+    if (q.played) return { ok: false, error: 'Вопрос уже сыгран' };
+    this.current = {
+      catIdx, qIdx, categoryName: cat.name, question: q.text, answer: q.answer,
+      value: q.value, type: q.type || 'normal', specialMeta: q.specialMeta || null
+    };
+    this.phase = 'question';
+    this.buzzerOpen = false;
+    this.buzzWinnerId = null;
+    this.excludedFromBuzz.clear();
+    this.answerRevealed = false;
+    return { ok: true };
+  }
+
+  openBuzzer() {
+    if (!this.current) return { ok: false, error: 'Нет открытого вопроса' };
+    if (this.current.type === 'cat' && !this.current.catPassedTo) return { ok: false, error: 'Сначала передайте «Кота в мешке»' };
+    if (this.current.type === 'auction' && !this.current.auctionWinnerId) return { ok: false, error: 'Сначала определите победителя аукциона' };
+    this.phase = 'buzzer';
+    this.buzzerOpen = true;
+    this.buzzWinnerId = null;
+    if (this.current.type === 'cat' && this.current.catPassedTo) {
+      this.buzzWinnerId = this.current.catPassedTo;
+      this.buzzerOpen = false;
+      this.phase = 'answering';
+    }
+    if (this.current.type === 'auction' && this.current.auctionWinnerId) {
+      this.buzzWinnerId = this.current.auctionWinnerId;
+      this.buzzerOpen = false;
+      this.phase = 'answering';
+    }
+    return { ok: true };
+  }
+
+  closeBuzzer() {
+    this.buzzerOpen = false;
+    if (this.phase === 'buzzer') this.phase = 'question';
+  }
+
+  buzz(playerId) {
+    if (!this.buzzerOpen || this.phase !== 'buzzer') return { ok: false, error: 'Кнопка закрыта', status: 'closed' };
+    if (this.buzzWinnerId) return { ok: false, error: 'Уже занято', status: 'taken' };
+    if (this.excludedFromBuzz.has(playerId)) return { ok: false, error: 'Вы уже отвечали', status: 'excluded' };
+    if (!this.players.has(playerId)) return { ok: false, error: 'Игрок не найден', status: 'error' };
+    this.buzzWinnerId = playerId;
+    this.buzzerOpen = false;
+    this.phase = 'answering';
+    this.log('buzz_win', { playerId });
+    return { ok: true, status: 'won' };
+  }
+
+  reopenBuzzer() {
+    if (!this.current) return { ok: false, error: 'Нет вопроса' };
+    if (this.buzzWinnerId) this.excludedFromBuzz.add(this.buzzWinnerId);
+    this.buzzWinnerId = null;
+    this.buzzerOpen = true;
+    this.phase = 'buzzer';
+    this.answerRevealed = false;
+    return { ok: true };
+  }
+
+  judge(correct) {
+    if (!this.current || !this.buzzWinnerId) return { ok: false, error: 'Некому судить' };
+    const player = this.players.get(this.buzzWinnerId);
+    if (!player) return { ok: false, error: 'Игрок не найден' };
+    let value = this.current.value;
+    if (this.current.type === 'auction' && this.current.auctionStake != null) value = this.current.auctionStake;
+    if (this.current.type === 'double') value = value * 2;
+    if (correct) {
+      player.score += value;
+      this.chooserId = this.buzzWinnerId;
+      const round = this.pack.rounds[this.roundIndex];
+      const q = round?.categories?.[this.current.catIdx]?.questions?.[this.current.qIdx];
+      if (q) q.played = true;
+      this.phase = 'revealed';
+      this.buzzerOpen = false;
+      this.answerRevealed = true;
+      return { ok: true, correct: true, value, newScore: player.score };
+    } else {
+      player.score -= value;
+      this.excludedFromBuzz.add(this.buzzWinnerId);
+      this.buzzWinnerId = null;
+      this.phase = 'question';
+      this.buzzerOpen = false;
+      return { ok: true, correct: false, value, newScore: player.score };
+    }
+  }
+
+  revealAnswer() { this.answerRevealed = true; this.phase = 'revealed'; this.buzzerOpen = false; }
+
+  endQuestion() {
+    if (this.current) {
+      const round = this.pack.rounds[this.roundIndex];
+      const q = round?.categories?.[this.current.catIdx]?.questions?.[this.current.qIdx];
+      if (q) q.played = true;
+    }
+    this.current = null;
+    this.phase = 'playing';
+    this.buzzerOpen = false;
+    this.buzzWinnerId = null;
+    this.excludedFromBuzz.clear();
+    this.answerRevealed = false;
+  }
+
+  passCat(toPlayerId) {
+    if (!this.current || this.current.type !== 'cat') return { ok: false, error: 'Это не «Кот в мешке»' };
+    if (!this.players.has(toPlayerId)) return { ok: false, error: 'Игрок не найден' };
+    this.current.catPassedTo = toPlayerId;
+    return { ok: true };
+  }
+
+  setAuctionWinner(playerId, stake) {
+    if (!this.current || this.current.type !== 'auction') return { ok: false, error: 'Это не аукцион' };
+    if (!this.players.has(playerId)) return { ok: false, error: 'Игрок не найден' };
+    const s = Number(stake);
+    if (!Number.isFinite(s) || s < this.current.value) return { ok: false, error: 'Ставка должна быть ≥ номинала' };
+    this.current.auctionWinnerId = playerId;
+    this.current.auctionStake = Math.round(s);
+    return { ok: true };
+  }
+
+  startFinal() {
+    if (!this.pack.final || !this.pack.final.question) return { ok: false, error: 'В пакете нет финала' };
+    this.phase = 'final_bets';
+    this.finalBets.clear();
+    this.finalAnswers.clear();
+    this.finalJudged.clear();
+    this.finalLocked = false;
+    this.current = null;
+    return { ok: true };
+  }
+
+  setFinalBet(playerId, amount) {
+    if (this.phase !== 'final_bets' || this.finalLocked) return { ok: false, error: 'Ставки закрыты' };
+    const p = this.players.get(playerId);
+    if (!p) return { ok: false, error: 'Игрок не найден' };
+    let a = Number(amount);
+    if (!Number.isFinite(a) || a < 0) return { ok: false, error: 'Некорректная ставка' };
+    a = Math.round(a);
+    const max = Math.max(0, p.score);
+    if (a > max) a = max;
+    this.finalBets.set(playerId, a);
+    return { ok: true };
+  }
+
+  lockFinalBets() {
+    this.finalLocked = true;
+    this.phase = 'final_question';
+    for (const id of this.players.keys()) {
+      if (!this.finalBets.has(id)) this.finalBets.set(id, 0);
+    }
+  }
+
+  showFinalQuestion() { this.phase = 'final_answers'; }
+
+  setFinalAnswer(playerId, answer) {
+    if (this.phase !== 'final_answers') return { ok: false, error: 'Сейчас нельзя' };
+    if (!this.players.has(playerId)) return { ok: false, error: 'Игрок не найден' };
+    this.finalAnswers.set(playerId, String(answer || '').slice(0, 200));
+    return { ok: true };
+  }
+
+  judgeFinal(playerId, correct) {
+    if (!this.players.has(playerId)) return { ok: false, error: 'Игрок не найден' };
+    const bet = this.finalBets.get(playerId) || 0;
+    const p = this.players.get(playerId);
+    if (correct) p.score += bet; else p.score -= bet;
+    this.finalJudged.set(playerId, correct);
+    return { ok: true };
+  }
+
+  finishFinal() { this.phase = 'finished'; }
+
+  getPlayersPublic() {
+    return Array.from(this.players.values()).map(p => ({
+      id: p.id, name: p.name, score: p.score, online: p.online
+    }));
+  }
+
+  publicState() {
+    const round = this.pack.rounds?.[this.roundIndex] || null;
+    const board = round ? round.categories.map(cat => ({
+      name: cat.name,
+      questions: cat.questions.map(q => ({ value: q.value, played: !!q.played, type: q.type || 'normal' }))
+    })) : [];
+
+    let currentPublic = null;
+    if (this.current) {
+      currentPublic = {
+        categoryName: this.current.categoryName,
+        question: ['question', 'buzzer', 'answering', 'revealed'].includes(this.phase) ? this.current.question : null,
+        value: this.current.type === 'auction' && this.current.auctionStake != null ? this.current.auctionStake : this.current.value,
+        type: this.current.type,
+        answer: this.answerRevealed ? this.current.answer : null,
+        catPassedTo: this.current.catPassedTo || null,
+        auctionWinnerId: this.current.auctionWinnerId || null
+      };
+    }
+
+    const winnerName = this.buzzWinnerId ? (this.players.get(this.buzzWinnerId)?.name || null) : null;
+
+    let finalPublic = null;
+    if (this.phase.startsWith('final') || this.phase === 'finished') {
+      finalPublic = {
+        category: this.pack.final?.category || 'Финал',
+        question: ['final_answers', 'finished', 'final_question'].includes(this.phase) ? (this.pack.final?.question || null) : null,
+        answer: this.phase === 'finished' ? (this.pack.final?.answer || null) : null,
+        betsLocked: this.finalLocked,
+        bets: this.finalLocked ? Object.fromEntries(
+          Array.from(this.finalBets.entries()).map(([id, amt]) => [this.players.get(id)?.name || id, amt])
+        ) : null
+      };
+    }
+
+    let ranking = null;
+    if (this.phase === 'finished') ranking = this.getPlayersPublic().sort((a, b) => b.score - a.score);
+
+    return {
+      code: this.code, title: this.pack.title || this.title, phase: this.phase,
+      roundIndex: this.roundIndex, roundName: round?.name || `Раунд ${this.roundIndex + 1}`,
+      board, players: this.getPlayersPublic(), chooserId: this.chooserId,
+      current: currentPublic, buzzerOpen: this.buzzerOpen, buzzWinnerId: this.buzzWinnerId,
+      buzzWinnerName: winnerName, answerRevealed: this.answerRevealed,
+      final: finalPublic, ranking, maxPlayers: this.maxPlayers
+    };
+  }
+
+  fullState() {
+    const pub = this.publicState();
+    return {
+      ...pub, hostToken: this.hostToken, pack: this.pack, currentFull: this.current,
+      excludedFromBuzz: Array.from(this.excludedFromBuzz),
+      finalBets: Object.fromEntries(this.finalBets),
+      finalAnswers: Object.fromEntries(this.finalAnswers),
+      finalJudged: Object.fromEntries(this.finalJudged),
+      history: this.history.slice(-50)
+    };
+  }
+}
+
+module.exports = { createRoom, getRoom, getAllRooms, deleteRoom, Room };
