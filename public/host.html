@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Свояк — Ведущий</title>
+  <link rel="stylesheet" href="/css/main.css" />
+  <style>
+    body { display: flex; flex-direction: column; min-height: 100%; }
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--border-soft);
+      background: var(--bg-elevated); flex-wrap: wrap;
+    }
+    .topbar h1 { font-size: 18px; }
+    .layout {
+      display: grid; grid-template-columns: 1fr 300px; gap: 16px; padding: 16px; flex: 1;
+    }
+    @media (max-width: 960px) { .layout { grid-template-columns: 1fr; } }
+    .side { display: flex; flex-direction: column; gap: 12px; }
+    .board { grid-template-columns: repeat(5, 1fr); }
+    .board-header { grid-template-columns: repeat(5, 1fr); margin-bottom: 6px; }
+    .controls { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    .player-list { display: flex; flex-direction: column; gap: 6px; }
+    .player-row {
+      display: flex; align-items: center; gap: 8px; padding: 8px 10px;
+      background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px;
+    }
+    .player-row .name { flex: 1; font-weight: 600; }
+    .player-row input.score-input {
+      width: 72px; text-align: center; padding: 6px; font-weight: 700; color: var(--gold);
+    }
+    .current-box {
+      padding: 14px; background: var(--bg-card); border: 1px solid var(--border); border-radius: 10px;
+    }
+    .current-box .q { font-size: 16px; line-height: 1.4; margin: 8px 0; }
+    .current-box .a { color: var(--green-bright); font-weight: 600; }
+    .links { font-size: 13px; color: var(--text-dim); }
+    .links a { margin-right: 12px; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div>
+      <h1 id="title">Ведущий</h1>
+      <div class="dim" style="font-size:13px">Код: <strong id="code">—</strong> · <span id="phase">—</span></div>
+    </div>
+    <div class="links">
+      <a id="tvLink" href="#" target="_blank">ТВ ↗</a>
+      <a id="guestLink" href="#" target="_blank">Гость ↗</a>
+    </div>
+    <div class="flex gap-2">
+      <button class="btn btn-primary btn-sm" id="btnStart">Старт</button>
+      <button class="btn btn-ghost btn-sm" id="btnRound1">Раунд 1</button>
+      <button class="btn btn-ghost btn-sm" id="btnRound2">Раунд 2</button>
+      <button class="btn btn-gold btn-sm" id="btnFinal">Финал</button>
+    </div>
+  </div>
+
+  <div class="layout">
+    <div class="main">
+      <div class="board-header" id="boardHeader"></div>
+      <div class="board" id="boardBody"></div>
+      <div class="current-box mt-4">
+        <div class="dim" style="font-size:12px;text-transform:uppercase;letter-spacing:.06em">Текущий вопрос</div>
+        <div id="curMeta" class="gold mt-2">—</div>
+        <div class="q" id="curQ">Выберите вопрос на табло</div>
+        <div class="a" id="curA"></div>
+        <div class="controls" id="curControls"></div>
+      </div>
+    </div>
+    <div class="side">
+      <div class="panel">
+        <div style="font-weight:700;margin-bottom:10px">Игроки</div>
+        <div class="player-list" id="playerList"></div>
+      </div>
+      <div class="panel">
+        <div style="font-weight:700;margin-bottom:8px">QR</div>
+        <img id="qrImg" alt="QR" style="width:100%;max-width:200px;background:#f5f0e6;border-radius:8px;padding:8px" />
+        <div class="dim mt-2" style="font-size:12px;word-break:break-all" id="guestUrlText"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/js/client.js"></script>
+  <script>
+    const q = getQuery();
+    let code = (q.code || '').toUpperCase();
+    let token = q.token || '';
+    let state = null;
+    let full = null;
+    const socket = connectSocket();
+
+    const els = {
+      title: $('#title'), code: $('#code'), phase: $('#phase'),
+      tvLink: $('#tvLink'), guestLink: $('#guestLink'),
+      boardHeader: $('#boardHeader'), boardBody: $('#boardBody'),
+      curMeta: $('#curMeta'), curQ: $('#curQ'), curA: $('#curA'), curControls: $('#curControls'),
+      playerList: $('#playerList'), qrImg: $('#qrImg'), guestUrlText: $('#guestUrlText')
+    };
+
+    async function init() {
+      if (!code || !token) {
+        const res = await fetch('/api/rooms', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        const data = await res.json();
+        code = data.roomCode;
+        token = data.hostToken;
+        history.replaceState(null, '', `/host.html?code=${code}&token=${token}`);
+      }
+      els.tvLink.href = `/tv.html?code=${code}`;
+      els.guestLink.href = `/guest.html?code=${code}`;
+      els.code.textContent = code;
+
+      socket.emit('join', { code, role: 'host', token }, (res) => {
+        if (!res?.ok) {
+          document.body.innerHTML = `<p style="padding:40px">${res?.error || 'Ошибка доступа'}</p>`;
+          return;
+        }
+        full = res.state;
+        state = res.state;
+        render();
+        loadQr();
+      });
+    }
+
+    socket.on('state', (s) => { state = { ...state, ...s }; render(); });
+    socket.on('state:full', (s) => { full = s; state = s; render(); });
+    socket.on('players:update', (players) => {
+      if (state) { state.players = players; renderPlayers(); }
+    });
+
+    function emit(event, payload = {}) {
+      return new Promise((resolve) => socket.emit(event, payload, (res) => resolve(res || { ok: false })));
+    }
+
+    async function loadQr() {
+      try {
+        const res = await fetch(`/api/rooms/${code}/qr`);
+        const data = await res.json();
+        if (data.qr) els.qrImg.src = data.qr;
+        if (data.url) { els.guestUrlText.textContent = data.url; els.guestLink.href = data.url; }
+      } catch (_) {}
+    }
+
+    $('#btnStart').onclick = () => emit('host:start');
+    $('#btnRound1').onclick = () => emit('host:setRound', { roundIndex: 0 });
+    $('#btnRound2').onclick = () => emit('host:setRound', { roundIndex: 1 });
+    $('#btnFinal').onclick = () => emit('host:startFinal');
+
+    function render() {
+      if (!state) return;
+      els.title.textContent = state.title || 'Ведущий';
+      els.phase.textContent = phaseLabel(state.phase);
+      renderBoard();
+      renderCurrent();
+      renderPlayers();
+    }
+
+    function renderBoard() {
+      const board = state.board || [];
+      const cols = Math.max(board.length, 1);
+      els.boardHeader.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+      els.boardBody.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+      els.boardHeader.innerHTML = '';
+      els.boardBody.innerHTML = '';
+      board.forEach(cat => els.boardHeader.appendChild(el('div', { class: 'board-cat', text: cat.name })));
+      for (let r = 0; r < 5; r++) {
+        board.forEach((cat, cIdx) => {
+          const qq = cat.questions[r];
+          const cls = ['board-cell'];
+          if (!qq || qq.played) cls.push('played'); else cls.push('clickable');
+          if (qq?.type === 'cat') cls.push('special-cat');
+          if (qq?.type === 'auction') cls.push('special-auction');
+          if (qq?.type === 'double') cls.push('special-double');
+          els.boardBody.appendChild(el('div', {
+            class: cls.join(' '),
+            text: (!qq || qq.played) ? '' : String(qq.value),
+            onclick: () => { if (qq && !qq.played) emit('host:selectQuestion', { categoryIndex: cIdx, questionIndex: r }); }
+          }));
+        });
+      }
+    }
+
+    function addBtn(text, cls, fn) {
+      els.curControls.appendChild(el('button', { class: `btn ${cls}`, text, onclick: fn }));
+    }
+
+    function renderCurrent() {
+      const c = state.current;
+      const phase = state.phase;
+      els.curControls.innerHTML = '';
+
+      if (!c && !phase.startsWith('final')) {
+        els.curMeta.textContent = '—';
+        els.curQ.textContent = 'Выберите вопрос на табло';
+        els.curA.textContent = '';
+        return;
+      }
+
+      if (phase.startsWith('final') || phase === 'finished') {
+        els.curMeta.textContent = 'ФИНАЛ';
+        els.curQ.textContent = state.final?.question || full?.pack?.final?.question || '…';
+        els.curA.textContent = full?.pack?.final?.answer ? `Ответ: ${full.pack.final.answer}` : '';
+        if (phase === 'final_bets') addBtn('Закрыть ставки', 'btn-gold', () => emit('host:lockFinalBets'));
+        if (phase === 'final_question') addBtn('Показать вопрос', 'btn-primary', () => emit('host:showFinalQuestion'));
+        if (phase === 'final_answers' || phase === 'final_question') {
+          (state.players || []).forEach(p => {
+            addBtn(`${p.name} ✓`, 'btn-primary btn-sm', () => emit('host:judgeFinal', { playerId: p.id, correct: true }));
+            addBtn(`${p.name} ✗`, 'btn-danger btn-sm', () => emit('host:judgeFinal', { playerId: p.id, correct: false }));
+          });
+          addBtn('Завершить игру', 'btn-gold', () => emit('host:finishFinal'));
+        }
+        return;
+      }
+
+      els.curMeta.textContent = `${c.categoryName} · ${c.value} · ${c.type || 'normal'}`;
+      els.curQ.textContent = c.question || '';
+      els.curA.textContent = (full?.currentFull?.answer || c.answer) ? `Ответ: ${full?.currentFull?.answer || c.answer}` : '';
+
+      if (c.type === 'cat' && !c.catPassedTo) {
+        els.curControls.appendChild(el('div', { class: 'dim', text: 'Передать «Кота»:', style: 'width:100%;margin-bottom:6px' }));
+        (state.players || []).forEach(p => addBtn(p.name, 'btn-ghost btn-sm', () => emit('host:passCat', { toPlayerId: p.id })));
+      }
+      if (c.type === 'auction' && !c.auctionWinnerId) {
+        els.curControls.appendChild(el('div', { class: 'dim', text: 'Победитель аукциона:', style: 'width:100%;margin-bottom:6px' }));
+        (state.players || []).forEach(p => {
+          addBtn(p.name, 'btn-ghost btn-sm', async () => {
+            const stake = prompt(`Ставка для ${p.name} (≥ ${c.value})`, String(c.value));
+            if (stake == null) return;
+            await emit('host:setAuctionWinner', { playerId: p.id, stake: Number(stake) });
+          });
+        });
+      }
+
+      if (['question', 'buzzer'].includes(phase) || (c.type === 'cat' && c.catPassedTo) || (c.type === 'auction' && c.auctionWinnerId)) {
+        if (!state.buzzerOpen && phase !== 'answering') addBtn('Открыть кнопку', 'btn-primary', () => emit('host:openBuzzer'));
+        if (state.buzzerOpen) addBtn('Закрыть кнопку', 'btn-ghost', () => emit('host:closeBuzzer'));
+      }
+      if (phase === 'answering' && state.buzzWinnerId) {
+        addBtn('Правильно', 'btn-primary', () => emit('host:judge', { correct: true }));
+        addBtn('Неправильно', 'btn-danger', () => emit('host:judge', { correct: false }));
+      }
+      if (phase === 'question' && !state.buzzerOpen) addBtn('Снова открыть кнопку', 'btn-gold', () => emit('host:reopenBuzzer'));
+      addBtn('Показать ответ', 'btn-ghost', () => emit('host:revealAnswer'));
+      addBtn('Завершить вопрос', 'btn-ghost', () => emit('host:endQuestion'));
+    }
+
+    function renderPlayers() {
+      els.playerList.innerHTML = '';
+      (state.players || []).forEach(p => {
+        els.playerList.appendChild(el('div', { class: 'player-row' }, [
+          el('span', { class: 'name', text: p.name + (p.online ? '' : ' (офф)') }),
+          el('input', {
+            class: 'score-input', type: 'number', value: p.score,
+            onchange: (e) => emit('host:setScore', { playerId: p.id, score: e.target.value })
+          }),
+          el('button', {
+            class: 'btn btn-ghost btn-sm', text: '✎',
+            onclick: async () => { const n = prompt('Имя', p.name); if (n) await emit('host:renamePlayer', { playerId: p.id, name: n }); }
+          }),
+          el('button', {
+            class: 'btn btn-ghost btn-sm', text: '×',
+            onclick: async () => { if (confirm(`Удалить ${p.name}?`)) await emit('host:removePlayer', { playerId: p.id }); }
+          })
+        ]));
+      });
+    }
+
+    init();
+  </script>
+</body>
+</html>
