@@ -152,22 +152,31 @@ class Room {
     const q = cat.questions[qIdx];
     if (!q) return { ok: false, error: 'Нет вопроса' };
     if (q.played) return { ok: false, error: 'Вопрос уже сыгран' };
+    const type = q.type || 'normal';
     this.current = {
       catIdx, qIdx, categoryName: cat.name, question: q.text, answer: q.answer,
-      value: q.value, type: q.type || 'normal', specialMeta: q.specialMeta || null
+      value: q.value, type, specialMeta: q.specialMeta || null, modifierRevealed: true
     };
-    this.phase = 'question';
-    this.buzzerOpen = false;
     this.buzzWinnerId = null;
     this.excludedFromBuzz.clear();
     this.answerRevealed = false;
+    // Обычные и Риск×2 — кнопка сразу
+    if (type === 'normal' || type === 'double') {
+      this.phase = 'buzzer';
+      this.buzzerOpen = true;
+    } else {
+      // Мешок / Торг — сначала ведущий
+      this.phase = 'question';
+      this.buzzerOpen = false;
+    }
+    this.log('select_question', { catIdx, qIdx, type });
     return { ok: true };
   }
 
   openBuzzer() {
     if (!this.current) return { ok: false, error: 'Нет открытого вопроса' };
-    if (this.current.type === 'cat' && !this.current.catPassedTo) return { ok: false, error: 'Сначала передайте «Кота в мешке»' };
-    if (this.current.type === 'auction' && !this.current.auctionWinnerId) return { ok: false, error: 'Сначала определите победителя аукциона' };
+    if (this.current.type === 'cat' && !this.current.catPassedTo) return { ok: false, error: 'Сначала передайте «Мешок»' };
+    if (this.current.type === 'auction' && !this.current.auctionWinnerId) return { ok: false, error: 'Сначала определите победителя торга' };
     this.phase = 'buzzer';
     this.buzzerOpen = true;
     this.buzzWinnerId = null;
@@ -255,14 +264,14 @@ class Room {
   }
 
   passCat(toPlayerId) {
-    if (!this.current || this.current.type !== 'cat') return { ok: false, error: 'Это не «Кот в мешке»' };
+    if (!this.current || this.current.type !== 'cat') return { ok: false, error: 'Это не «Мешок»' };
     if (!this.players.has(toPlayerId)) return { ok: false, error: 'Игрок не найден' };
     this.current.catPassedTo = toPlayerId;
     return { ok: true };
   }
 
   setAuctionWinner(playerId, stake) {
-    if (!this.current || this.current.type !== 'auction') return { ok: false, error: 'Это не аукцион' };
+    if (!this.current || this.current.type !== 'auction') return { ok: false, error: 'Это не торг' };
     if (!this.players.has(playerId)) return { ok: false, error: 'Игрок не найден' };
     const s = Number(stake);
     if (!Number.isFinite(s) || s < this.current.value) return { ok: false, error: 'Ставка должна быть ≥ номинала' };
@@ -292,23 +301,31 @@ class Room {
     const max = Math.max(0, p.score);
     if (a > max) a = max;
     this.finalBets.set(playerId, a);
-    return { ok: true };
+    this.log('final_bet', { playerId, amount: a });
+    return { ok: true, amount: a };
   }
 
   lockFinalBets() {
     this.finalLocked = true;
-    this.phase = 'final_question';
+    // сразу вопрос + ответы
+    this.phase = 'final_answers';
     for (const id of this.players.keys()) {
       if (!this.finalBets.has(id)) this.finalBets.set(id, 0);
     }
+    this.log('final_bets_locked');
   }
 
   showFinalQuestion() { this.phase = 'final_answers'; }
 
   setFinalAnswer(playerId, answer) {
-    if (this.phase !== 'final_answers') return { ok: false, error: 'Сейчас нельзя' };
+    if (this.phase !== 'final_answers' && this.phase !== 'final_question') {
+      return { ok: false, error: 'Сейчас нельзя' };
+    }
     if (!this.players.has(playerId)) return { ok: false, error: 'Игрок не найден' };
-    this.finalAnswers.set(playerId, String(answer || '').slice(0, 200));
+    const text = String(answer || '').trim().slice(0, 200);
+    if (!text) return { ok: false, error: 'Введите ответ' };
+    this.finalAnswers.set(playerId, text);
+    this.log('final_answer', { playerId });
     return { ok: true };
   }
 
@@ -329,11 +346,19 @@ class Room {
     }));
   }
 
+  modifierLabel(type) {
+    if (type === 'cat') return 'Мешок';
+    if (type === 'auction') return 'Торг';
+    if (type === 'double') return 'Риск ×2';
+    return null;
+  }
+
   publicState() {
     const round = this.pack.rounds?.[this.roundIndex] || null;
+    // Табло без типов — гости не видят модификаторы заранее
     const board = round ? round.categories.map(cat => ({
       name: cat.name,
-      questions: cat.questions.map(q => ({ value: q.value, played: !!q.played, type: q.type || 'normal' }))
+      questions: cat.questions.map(q => ({ value: q.value, played: !!q.played }))
     })) : [];
 
     let currentPublic = null;
@@ -342,7 +367,8 @@ class Room {
         categoryName: this.current.categoryName,
         question: ['question', 'buzzer', 'answering', 'revealed'].includes(this.phase) ? this.current.question : null,
         value: this.current.type === 'auction' && this.current.auctionStake != null ? this.current.auctionStake : this.current.value,
-        type: this.current.type,
+        type: this.current.modifierRevealed ? this.current.type : 'normal',
+        modifier: this.current.modifierRevealed ? this.modifierLabel(this.current.type) : null,
         answer: this.answerRevealed ? this.current.answer : null,
         catPassedTo: this.current.catPassedTo || null,
         auctionWinnerId: this.current.auctionWinnerId || null
@@ -379,8 +405,15 @@ class Room {
 
   fullState() {
     const pub = this.publicState();
+    const round = this.pack.rounds?.[this.roundIndex] || null;
+    const boardHost = round ? round.categories.map(cat => ({
+      name: cat.name,
+      questions: cat.questions.map(q => ({ value: q.value, played: !!q.played, type: q.type || 'normal' }))
+    })) : [];
     return {
-      ...pub, hostToken: this.hostToken, pack: this.pack, currentFull: this.current,
+      ...pub,
+      board: boardHost,
+      hostToken: this.hostToken, pack: this.pack, currentFull: this.current,
       excludedFromBuzz: Array.from(this.excludedFromBuzz),
       finalBets: Object.fromEntries(this.finalBets),
       finalAnswers: Object.fromEntries(this.finalAnswers),
