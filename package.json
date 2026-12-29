@@ -1,0 +1,21 @@
+{
+  "name": "svoyak-newyear",
+  "version": "1.0.0",
+  "description": "Новогодняя интерактивная игра в стиле Свояк для компании друзей",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.21.2",
+    "qrcode": "^1.5.4",
+    "socket.io": "^4.8.1",
+    "uuid": "^11.0.3"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT"
+}
