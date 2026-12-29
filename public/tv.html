@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Свояк — ТВ</title>
+  <link rel="stylesheet" href="/css/main.css" />
+  <style>
+    body {
+      display: flex; flex-direction: column; min-height: 100%;
+      padding: 16px 24px 20px;
+      background: radial-gradient(ellipse at 50% -10%, rgba(26, 92, 58, .2), transparent 45%), var(--bg);
+    }
+    header {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 16px; margin-bottom: 16px; flex-wrap: wrap;
+    }
+    .title-block h1 { font-size: clamp(22px, 3vw, 32px); font-weight: 900; }
+    .title-block .sub { color: var(--text-dim); font-size: 14px; margin-top: 2px; }
+    .players-row { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; }
+    main { flex: 1; display: flex; flex-direction: column; gap: 16px; }
+    .board-wrap { flex: 1; }
+    .board { grid-template-columns: repeat(5, 1fr); }
+    .board-header { grid-template-columns: repeat(5, 1fr); margin-bottom: 8px; }
+    .lobby-view {
+      flex: 1; display: flex; flex-direction: column; align-items: center;
+      justify-content: center; gap: 24px; text-align: center;
+    }
+    .lobby-view .code-big {
+      font-size: clamp(48px, 12vw, 96px); font-weight: 900;
+      letter-spacing: .2em; color: var(--gold);
+    }
+    .qr-box {
+      background: var(--cream); padding: 16px; border-radius: 12px; display: inline-block;
+    }
+    .qr-box img { display: block; width: 240px; height: 240px; }
+    .lobby-hint { color: var(--text-dim); font-size: 18px; max-width: 420px; line-height: 1.4; }
+    .finished-view {
+      flex: 1; display: flex; flex-direction: column; align-items: center;
+      justify-content: center; gap: 20px;
+    }
+    .finished-view h2 { font-size: 36px; color: var(--gold); }
+    .rank-list { list-style: none; width: min(400px, 90vw); }
+    .rank-list li {
+      display: flex; justify-content: space-between; padding: 12px 16px;
+      margin-bottom: 8px; background: var(--bg-card); border: 1px solid var(--border);
+      border-radius: 8px; font-size: 20px; font-weight: 600;
+    }
+    .rank-list li:first-child {
+      border-color: var(--gold); box-shadow: 0 0 20px rgba(212, 175, 55, .2);
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="title-block">
+      <h1 id="gameTitle">Новогодний Свояк</h1>
+      <div class="sub">
+        <span id="roundName">—</span>
+        · <span class="phase-badge" id="phaseBadge">Лобби</span>
+        · код <strong id="roomCode">—</strong>
+      </div>
+    </div>
+    <div class="players-row" id="playersRow"></div>
+  </header>
+
+  <main>
+    <div id="lobbyView" class="lobby-view">
+      <div>
+        <div class="dim" style="margin-bottom:8px">Код комнаты</div>
+        <div class="code-big" id="lobbyCode">·····</div>
+      </div>
+      <div class="qr-box"><img id="qrImg" alt="QR" /></div>
+      <p class="lobby-hint">Отсканируйте QR-код телефоном или введите код на странице гостя</p>
+    </div>
+
+    <div id="boardView" class="board-wrap hidden">
+      <div class="board-header" id="boardHeader"></div>
+      <div class="board" id="boardBody"></div>
+    </div>
+
+    <div id="finishedView" class="finished-view hidden">
+      <h2>Победитель</h2>
+      <ul class="rank-list" id="rankList"></ul>
+    </div>
+  </main>
+
+  <div id="questionOverlay" class="question-overlay hidden">
+    <div class="question-card">
+      <div class="question-meta" id="qMeta"></div>
+      <div class="question-value" id="qValue"></div>
+      <div class="question-text" id="qText"></div>
+      <div class="question-answer hidden" id="qAnswer"></div>
+      <div class="buzz-winner hidden" id="qWinner"></div>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/js/client.js"></script>
+  <script>
+    const q = getQuery();
+    const code = (q.code || '').toUpperCase();
+    let state = null;
+    const socket = connectSocket();
+
+    const els = {
+      gameTitle: $('#gameTitle'), roundName: $('#roundName'), phaseBadge: $('#phaseBadge'),
+      roomCode: $('#roomCode'), playersRow: $('#playersRow'), lobbyView: $('#lobbyView'),
+      lobbyCode: $('#lobbyCode'), qrImg: $('#qrImg'), boardView: $('#boardView'),
+      boardHeader: $('#boardHeader'), boardBody: $('#boardBody'), finishedView: $('#finishedView'),
+      rankList: $('#rankList'), overlay: $('#questionOverlay'), qMeta: $('#qMeta'),
+      qValue: $('#qValue'), qText: $('#qText'), qAnswer: $('#qAnswer'), qWinner: $('#qWinner')
+    };
+
+    if (!code) {
+      document.body.innerHTML = '<p style="padding:40px;text-align:center">Укажите код комнаты: ?code=XXXXX</p>';
+    } else {
+      socket.emit('join', { code, role: 'tv' }, (res) => {
+        if (!res?.ok) {
+          document.body.innerHTML = `<p style="padding:40px;text-align:center">${res?.error || 'Ошибка'}</p>`;
+          return;
+        }
+        state = res.state;
+        render();
+        loadQr();
+      });
+    }
+
+    socket.on('state', (s) => { state = s; render(); });
+    socket.on('players:update', (players) => {
+      if (state) { state.players = players; renderPlayers(); }
+    });
+
+    async function loadQr() {
+      try {
+        const res = await fetch(`/api/rooms/${code}/qr`);
+        const data = await res.json();
+        if (data.qr) els.qrImg.src = data.qr;
+      } catch (_) {}
+    }
+
+    function render() {
+      if (!state) return;
+      els.gameTitle.textContent = state.title || 'Новогодний Свояк';
+      els.roundName.textContent = state.roundName || '';
+      els.phaseBadge.textContent = phaseLabel(state.phase);
+      els.phaseBadge.className = 'phase-badge' + (state.buzzerOpen ? ' warn' : state.phase === 'playing' ? ' active' : '');
+      els.roomCode.textContent = state.code;
+      els.lobbyCode.textContent = state.code;
+      renderPlayers();
+
+      const isLobby = state.phase === 'lobby';
+      const isFinished = state.phase === 'finished';
+      const showBoard = !isLobby && !isFinished;
+
+      els.lobbyView.classList.toggle('hidden', !isLobby);
+      els.boardView.classList.toggle('hidden', !showBoard);
+      els.finishedView.classList.toggle('hidden', !isFinished);
+
+      if (showBoard) renderBoard();
+      if (isFinished) renderFinished();
+      renderOverlay();
+    }
+
+    function renderPlayers() {
+      els.playersRow.innerHTML = '';
+      (state.players || []).forEach(p => {
+        const chip = el('div', {
+          class: 'player-chip' + (p.id === state.chooserId ? ' chooser' : '') + (!p.online ? ' offline' : '')
+        }, [
+          el('span', { class: 'name', text: p.name }),
+          el('span', { class: 'score', text: formatScore(p.score) })
+        ]);
+        els.playersRow.appendChild(chip);
+      });
+    }
+
+    function renderBoard() {
+      const board = state.board || [];
+      const cols = Math.max(board.length, 1);
+      els.boardHeader.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+      els.boardBody.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+      els.boardHeader.innerHTML = '';
+      els.boardBody.innerHTML = '';
+      board.forEach(cat => {
+        els.boardHeader.appendChild(el('div', { class: 'board-cat', text: cat.name }));
+      });
+      for (let r = 0; r < 5; r++) {
+        board.forEach(cat => {
+          const q = cat.questions[r];
+          if (!q) {
+            els.boardBody.appendChild(el('div', { class: 'board-cell played', text: '—' }));
+            return;
+          }
+          const cls = ['board-cell'];
+          if (q.played) cls.push('played');
+          if (q.type === 'cat') cls.push('special-cat');
+          if (q.type === 'auction') cls.push('special-auction');
+          if (q.type === 'double') cls.push('special-double');
+          els.boardBody.appendChild(el('div', {
+            class: cls.join(' '),
+            text: q.played ? '' : String(q.value)
+          }));
+        });
+      }
+    }
+
+    function renderFinished() {
+      els.rankList.innerHTML = '';
+      (state.ranking || state.players || []).forEach((p, i) => {
+        els.rankList.appendChild(el('li', {}, [
+          el('span', { text: `${i + 1}. ${p.name}` }),
+          el('span', { class: 'gold', text: formatScore(p.score) })
+        ]));
+      });
+    }
+
+    function renderOverlay() {
+      const show = state.current && ['question', 'buzzer', 'answering', 'revealed'].includes(state.phase);
+      const showFinal = state.final && ['final_question', 'final_answers'].includes(state.phase);
+
+      if (show) {
+        els.overlay.classList.remove('hidden');
+        const c = state.current;
+        els.qMeta.textContent = `${c.categoryName || ''} · ${typeLabel(c.type)}`;
+        els.qValue.textContent = c.value != null ? c.value : '';
+        els.qText.textContent = c.question || '';
+        if (state.answerRevealed && c.answer) {
+          els.qAnswer.textContent = c.answer;
+          els.qAnswer.classList.remove('hidden');
+        } else {
+          els.qAnswer.classList.add('hidden');
+        }
+        if (state.buzzWinnerName) {
+          els.qWinner.textContent = state.buzzWinnerName;
+          els.qWinner.classList.remove('hidden');
+        } else {
+          els.qWinner.classList.add('hidden');
+        }
+      } else if (showFinal) {
+        els.overlay.classList.remove('hidden');
+        els.qMeta.textContent = state.final.category || 'Финал';
+        els.qValue.textContent = '';
+        els.qText.textContent = state.final.question || '…';
+        els.qAnswer.classList.add('hidden');
+        els.qWinner.classList.add('hidden');
+      } else {
+        els.overlay.classList.add('hidden');
+      }
+    }
+
+    function typeLabel(t) {
+      if (t === 'cat') return 'Кот в мешке';
+      if (t === 'auction') return 'Аукцион';
+      if (t === 'double') return '×2';
+      return 'Вопрос';
+    }
+  </script>
+</body>
+</html>
