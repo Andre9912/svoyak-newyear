@@ -50,25 +50,50 @@ app.get('/api/rooms/:code', (req, res) => {
   res.json(room.publicState());
 });
 
+function publicGuestUrl(req, code) {
+  const proto = String(req.get('x-forwarded-proto') || req.protocol || 'https').split(',')[0].trim().replace(/[^a-z]/gi, '') || 'https';
+  const host = String(req.get('x-forwarded-host') || req.get('host') || '').split(',')[0].trim();
+  if (!host || /[\\s/]/.test(host)) throw new Error('Не удалось определить публичный адрес сервера');
+  return new URL(`/g/${encodeURIComponent(code)}`, `${proto}://${host}`).toString();
+}
+
+const qrOptions = {
+  width: 420, margin: 3,
+  color: { dark: '#07111f', light: '#ffffff' },
+  errorCorrectionLevel: 'M'
+};
+
+// Короткая ссылка для гостей. QR ведёт сюда, затем открывается обычная страница входа.
+app.get('/g/:code', (req, res) => {
+  res.redirect(302, '/guest.html?code=' + encodeURIComponent(String(req.params.code || '').toUpperCase()));
+});
+
+// PNG отдаётся напрямую в img, без промежуточного JSON и сторонних QR-сервисов.
+app.get('/api/rooms/:code/qr.png', async (req, res) => {
+  const room = getRoom(req.params.code);
+  if (!room) return res.status(404).type('text').send('Комната не найдена');
+  try {
+    const url = publicGuestUrl(req, room.code);
+    const png = await QRCode.toBuffer(url, { ...qrOptions, type: 'png' });
+    res.set({ 'Cache-Control': 'no-store', 'Content-Type': 'image/png' });
+    res.send(png);
+  } catch (e) {
+    console.error('QR PNG generation failed', e);
+    res.status(500).type('text').send(e.message || 'Не удалось создать QR-код');
+  }
+});
+
 app.get('/api/rooms/:code/qr', async (req, res) => {
   const room = getRoom(req.params.code);
   if (!room) return res.status(404).json({ error: 'Комната не найдена' });
-  const proto = String(req.get('x-forwarded-proto') || req.protocol || 'https').split(',')[0].trim().replace(/[^a-z]/gi, '') || 'https';
-  const host = String(req.get('x-forwarded-host') || req.get('host') || '').split(',')[0].trim();
-  if (!host || /[\\s/]/.test(host)) return res.status(400).json({ error: 'Не удалось определить публичный адрес сервера' });
-  const base = `${proto}://${host}`;
-  const url = new URL(`/guest.html?code=${encodeURIComponent(room.code)}`, base).toString();
   try {
-    const dataUrl = await QRCode.toDataURL(url, {
-      width: 360, margin: 3,
-      color: { dark: '#07111f', light: '#ffffff' },
-      errorCorrectionLevel: 'H'
-    });
+    const url = publicGuestUrl(req, room.code);
+    const qr = await QRCode.toDataURL(url, qrOptions);
     res.set('Cache-Control', 'no-store');
-    res.json({ qr: dataUrl, url });
+    res.json({ qr, url });
   } catch (e) {
     console.error('QR generation failed', e);
-    res.status(500).json({ error: 'Не удалось создать QR-код' });
+    res.status(500).json({ error: e.message || 'Не удалось создать QR-код' });
   }
 });
 
