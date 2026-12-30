@@ -1,18 +1,13 @@
 /**
  * СВОЯК НОВОГОДНИЙ — сервер
- * Node.js + Express + Socket.IO
  */
-
 const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
 const path = require('path');
 const cors = require('cors');
 const QRCode = require('qrcode');
-const { v4: uuidv4 } = require('uuid');
-const fs = require('fs');
-
-const { createRoom, getRoom, getAllRooms, deleteRoom } = require('./rooms');
+const { createRoom, getRoom } = require('./rooms');
 const { createDefaultPack } = require('./defaultPack');
 
 const PORT = process.env.PORT || 3000;
@@ -30,9 +25,7 @@ app.use(cors());
 app.use(express.json({ limit: '2mb' }));
 app.use(express.static(path.join(__dirname, '../public')));
 
-app.get('/api/health', (req, res) => {
-  res.json({ ok: true, time: Date.now() });
-});
+app.get('/api/health', (req, res) => res.json({ ok: true, time: Date.now() }));
 
 app.post('/api/rooms', (req, res) => {
   try {
@@ -63,8 +56,7 @@ app.get('/api/rooms/:code/qr', async (req, res) => {
   const url = `${base}/guest.html?code=${room.code}`;
   try {
     const dataUrl = await QRCode.toDataURL(url, {
-      width: 320,
-      margin: 2,
+      width: 320, margin: 2,
       color: { dark: '#0a1f14', light: '#f5f0e6' }
     });
     res.json({ qr: dataUrl, url });
@@ -73,9 +65,7 @@ app.get('/api/rooms/:code/qr', async (req, res) => {
   }
 });
 
-app.get('/api/pack/default', (req, res) => {
-  res.json(createDefaultPack());
-});
+app.get('/api/pack/default', (req, res) => res.json(createDefaultPack()));
 
 io.on('connection', (socket) => {
   let currentRoom = null;
@@ -96,9 +86,7 @@ io.on('connection', (socket) => {
     playerId = null;
   };
 
-  socket.on('disconnect', () => {
-    leaveCurrent();
-  });
+  socket.on('disconnect', () => leaveCurrent());
 
   socket.on('join', (payload, cb) => {
     try {
@@ -129,9 +117,7 @@ io.on('connection', (socket) => {
 
       if (r === 'guest') {
         let player = null;
-        if (pid && sessionToken) {
-          player = room.reconnectPlayer(pid, sessionToken);
-        }
+        if (pid && sessionToken) player = room.reconnectPlayer(pid, sessionToken);
         if (!player) {
           if (!name || typeof name !== 'string' || name.trim().length < 1) {
             return cb?.({ ok: false, error: 'Введите имя' });
@@ -145,7 +131,6 @@ io.on('connection', (socket) => {
         role = 'guest';
         playerId = player.id;
         socket.join(room.code);
-        socket.join(`${room.code}:guest:${player.id}`);
         room.setPlayerOnline(player.id, true);
         io.to(room.code).emit('players:update', room.getPlayersPublic());
         cb?.({
@@ -180,6 +165,7 @@ io.on('connection', (socket) => {
     ['host:start', (p, room) => { room.startGame(); return { ok: true }; }],
     ['host:setRound', (p, room) => { room.setRound(p?.roundIndex ?? 0); return { ok: true }; }],
     ['host:selectQuestion', (p, room) => room.selectQuestion(p?.categoryIndex, p?.questionIndex)],
+    ['host:revealQuestion', (p, room) => room.revealQuestion()],
     ['host:openBuzzer', (p, room) => room.openBuzzer()],
     ['host:closeBuzzer', (p, room) => { room.closeBuzzer(); return { ok: true }; }],
     ['host:judge', (p, room) => room.judge(p?.correct === true)],
@@ -213,9 +199,7 @@ io.on('connection', (socket) => {
   }
 
   socket.on('guest:buzz', (payload, cb) => {
-    if (role !== 'guest' || !currentRoom || !playerId) {
-      return cb?.({ ok: false, error: 'Не гость' });
-    }
+    if (role !== 'guest' || !currentRoom || !playerId) return cb?.({ ok: false, error: 'Не гость' });
     const room = getRoom(currentRoom);
     if (!room) return cb?.({ ok: false, error: 'Комната не найдена' });
     const result = room.buzz(playerId);
@@ -225,9 +209,7 @@ io.on('connection', (socket) => {
   });
 
   socket.on('guest:finalBet', (payload, cb) => {
-    if (role !== 'guest' || !currentRoom || !playerId) {
-      return cb?.({ ok: false, error: 'Не гость' });
-    }
+    if (role !== 'guest' || !currentRoom || !playerId) return cb?.({ ok: false, error: 'Не гость' });
     const room = getRoom(currentRoom);
     if (!room) return cb?.({ ok: false, error: 'Комната не найдена' });
     const result = room.setFinalBet(playerId, payload?.amount);
@@ -237,9 +219,7 @@ io.on('connection', (socket) => {
   });
 
   socket.on('guest:finalAnswer', (payload, cb) => {
-    if (role !== 'guest' || !currentRoom || !playerId) {
-      return cb?.({ ok: false, error: 'Не гость' });
-    }
+    if (role !== 'guest' || !currentRoom || !playerId) return cb?.({ ok: false, error: 'Не гость' });
     const room = getRoom(currentRoom);
     if (!room) return cb?.({ ok: false, error: 'Комната не найдена' });
     const result = room.setFinalAnswer(playerId, payload?.answer);
@@ -257,7 +237,4 @@ io.on('connection', (socket) => {
 server.listen(PORT, HOST, () => {
   console.log(`\n🎄 СВОЯК НОВОГОДНИЙ запущен`);
   console.log(`   http://localhost:${PORT}`);
-  console.log(`   Host:  http://localhost:${PORT}/host.html`);
-  console.log(`   TV:    http://localhost:${PORT}/tv.html`);
-  console.log(`   Guest: http://localhost:${PORT}/guest.html\n`);
 });
