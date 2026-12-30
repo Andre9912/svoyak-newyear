@@ -163,7 +163,8 @@
       if (els.guestUrlText) els.guestUrlText.textContent = url;
       if (els.guestLink) els.guestLink.href = url;
       if (els.qrImg) {
-        els.qrImg.src = 'https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=' + encodeURIComponent(url);
+        els.qrImg.removeAttribute('src');
+        els.qrImg.alt = 'QR-код будет загружен с сервера';
       }
     }
 
