@@ -113,6 +113,7 @@ class Room {
   setChooser(id) { if (id && this.players.has(id)) this.chooserId = id; }
 
   startGame() {
+    for (const round of (this.pack.rounds || [])) for (const cat of (round.categories || [])) for (const q of (cat.questions || [])) q.played = false;
     this.phase = 'playing';
     this.roundIndex = 0;
     this.current = null;
@@ -164,13 +165,8 @@ class Room {
     this.excludedFromBuzz.clear();
     this.answerRevealed = false;
     this.current.questionRevealed = (type === 'normal' || type === 'double');
-    if (type === 'normal' || type === 'double') {
-      this.phase = 'buzzer';
-      this.buzzerOpen = true;
-    } else {
-      this.phase = 'special';
-      this.buzzerOpen = false;
-    }
+    this.phase = (type === 'normal' || type === 'double') ? 'question' : 'special';
+    this.buzzerOpen = false;
     this.log('select_question', { catIdx, qIdx, type });
     return { ok: true };
   }
@@ -222,8 +218,7 @@ class Room {
   }
 
   reopenBuzzer() {
-    if (!this.current) return { ok: false, error: 'Нет вопроса' };
-    this.excludedFromBuzz.clear();
+    if (!this.current || !['question', 'revealed', 'buzzer'].includes(this.phase)) return { ok: false, error: 'Нет активного вопроса' };
     this.buzzWinnerId = null;
     this.current.questionRevealed = true;
     this.buzzerOpen = true;
@@ -233,7 +228,7 @@ class Room {
   }
 
   judge(correct) {
-    if (!this.current || !this.buzzWinnerId) return { ok: false, error: 'Некому судить' };
+    if (!this.current || !this.buzzWinnerId || this.phase !== 'answering') return { ok: false, error: 'Сейчас нет ответа для судейства' };
     const player = this.players.get(this.buzzWinnerId);
     if (!player) return { ok: false, error: 'Игрок не найден' };
     let value = this.current.value;
@@ -340,7 +335,9 @@ class Room {
   }
 
   judgeFinal(playerId, correct) {
+    if (this.phase !== 'final_answers' || !this.finalLocked) return { ok: false, error: 'Сначала закройте ставки и покажите финальный вопрос' };
     if (!this.players.has(playerId)) return { ok: false, error: 'Игрок не найден' };
+    if (this.finalJudged.has(playerId)) return { ok: false, error: 'Ответ этого игрока уже оценён' };
     const bet = this.finalBets.get(playerId) || 0;
     const p = this.players.get(playerId);
     if (correct) p.score += bet; else p.score -= bet;
