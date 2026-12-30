@@ -7,21 +7,21 @@
   <link rel="stylesheet" href="/css/main.css" />
   <style>
     body {
-      display: flex; flex-direction: column; min-height: 100%;
+      display: flex; flex-direction: column; height: 100%; min-height: 100%; overflow: hidden;
       padding: 16px 24px 20px;
       background: radial-gradient(ellipse at 50% -10%, rgba(26, 92, 58, .2), transparent 45%), var(--bg);
     }
     header {
       display: flex; align-items: center; justify-content: space-between;
-      gap: 16px; margin-bottom: 16px; flex-wrap: wrap;
+      gap: 16px; margin-bottom: 12px; flex-wrap: wrap; flex-shrink: 0;
     }
     .title-block h1 { font-size: clamp(22px, 3vw, 32px); font-weight: 900; }
     .title-block .sub { color: var(--text-dim); font-size: 14px; margin-top: 2px; }
     .players-row { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; }
-    main { flex: 1; display: flex; flex-direction: column; gap: 16px; }
-    .board-wrap { flex: 1; }
+    main { flex: 1; display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow: hidden; }
+    .board-wrap { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
     .board { grid-template-columns: repeat(5, 1fr); }
-    .board-header { grid-template-columns: repeat(5, 1fr); margin-bottom: 8px; }
+    .board-header { grid-template-columns: repeat(5, 1fr); margin-bottom: 8px; flex-shrink: 0; }
     .lobby-view {
       flex: 1; display: flex; flex-direction: column; align-items: center;
       justify-content: center; gap: 24px; text-align: center;
@@ -56,21 +56,41 @@
     .rank-list li:first-child {
       border-color: var(--gold); box-shadow: 0 0 20px rgba(212, 175, 55, .2);
     }
-    .question-answer {
-      font-size: clamp(32px, 5.5vw, 52px) !important;
-      font-weight: 800 !important;
-      color: var(--green-bright) !important;
-      margin-top: 24px !important;
-      line-height: 1.25;
+    .modifier-splash {
+      font-size: clamp(48px, 12vw, 96px);
+      font-weight: 900;
+      color: var(--gold);
+      text-align: center;
+      letter-spacing: 0.06em;
+      text-shadow: 0 0 40px rgba(212, 175, 55, 0.4);
+      margin: 24px 0;
     }
-    .buzz-winner {
-      font-size: clamp(28px, 5vw, 44px) !important;
-      font-weight: 800 !important;
-      margin-top: 28px !important;
+    .modifier-hint {
+      font-size: clamp(18px, 3vw, 28px);
+      color: var(--cream);
+      text-align: center;
+      opacity: 0.9;
     }
   </style>
 </head>
 <body>
+  <div class="snow" id="snow" aria-hidden="true"></div>
+  <script>
+    (function(){
+      const s = document.getElementById('snow');
+      if (!s) return;
+      for (let i = 0; i < 36; i++) {
+        const e = document.createElement('i');
+        e.textContent = '❄';
+        e.style.left = Math.random() * 100 + '%';
+        e.style.fontSize = (8 + Math.random() * 14) + 'px';
+        e.style.animationDuration = (8 + Math.random() * 14) + 's';
+        e.style.animationDelay = (-Math.random() * 12) + 's';
+        e.style.opacity = 0.3 + Math.random() * 0.5;
+        s.appendChild(e);
+      }
+    })();
+  </script>
   <header>
     <div class="title-block">
       <h1 id="gameTitle">Новогодний Свояк</h1>
@@ -95,7 +115,7 @@
 
     <div id="boardView" class="board-wrap hidden">
       <div class="board-header" id="boardHeader"></div>
-      <div class="board" id="boardBody"></div>
+      <div class="board tv-board" id="boardBody"></div>
     </div>
 
     <div id="finishedView" class="finished-view hidden">
@@ -240,14 +260,29 @@
     }
 
     function renderOverlay() {
-      const show = state.current && ['question', 'buzzer', 'answering', 'revealed'].includes(state.phase);
+      const c = state.current;
+      const showSpecial = c && state.phase === 'special';
+      const show = c && ['question', 'buzzer', 'answering', 'revealed'].includes(state.phase);
       const showFinal = state.final && ['final_question', 'final_answers'].includes(state.phase);
 
-      if (show) {
+      if (showSpecial) {
         els.overlay.classList.remove('hidden');
-        const c = state.current;
+        const mod = c.modifier || typeLabel(c.type) || 'Сюрприз';
+        els.qMeta.textContent = c.categoryName || '';
+        els.qValue.textContent = c.value != null ? c.value : '';
+        els.qText.innerHTML = '<div class="modifier-splash">' + mod + '</div>' +
+          '<div class="modifier-hint">' +
+          (c.type === 'cat' ? 'Вопрос передадут другому игроку' :
+           c.type === 'auction' ? 'Идёт торговля за право ответа' : '') +
+          '</div>';
+        els.qAnswer.classList.add('hidden');
+        els.qWinner.classList.add('hidden');
+      } else if (show) {
+        els.overlay.classList.remove('hidden');
         const mod = c.modifier || typeLabel(c.type);
-        els.qMeta.textContent = mod ? `${c.categoryName || ''} · ${mod}` : (c.categoryName || '');
+        els.qMeta.textContent = mod
+          ? `${c.categoryName || ''} · ${mod}`
+          : (c.categoryName || '');
         els.qValue.textContent = c.value != null ? c.value : '';
         els.qText.textContent = c.question || '';
         if (state.answerRevealed && c.answer) {
