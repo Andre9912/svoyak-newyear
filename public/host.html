@@ -49,18 +49,22 @@
       <a id="tvLink" href="#" target="_blank">ТВ ↗</a>
       <a id="guestLink" href="#" target="_blank">Гость ↗</a>
     </div>
-    <div class="flex gap-2">
+    <div class="flex gap-2" style="flex-wrap:wrap;align-items:center">
       <button class="btn btn-primary btn-sm" id="btnStart">Старт</button>
       <button class="btn btn-ghost btn-sm" id="btnRound1">Раунд 1</button>
       <button class="btn btn-ghost btn-sm" id="btnRound2">Раунд 2</button>
       <button class="btn btn-gold btn-sm" id="btnFinal">Финал</button>
+      <input id="winnerInput" list="winnerList" placeholder="Имя победителя" maxlength="48"
+        style="width:150px;padding:8px 10px;font-size:13px" />
+      <datalist id="winnerList"></datalist>
+      <button class="btn btn-danger btn-sm" id="btnFinishGame">Завершить игру</button>
     </div>
   </div>
 
   <div class="layout">
     <div class="main">
       <div class="board-header" id="boardHeader"></div>
-      <div class="board" id="boardBody"></div>
+      <div class="board host-board" id="boardBody"></div>
       <div class="current-box mt-4">
         <div class="dim" style="font-size:12px;text-transform:uppercase;letter-spacing:.06em">Текущий вопрос</div>
         <div id="curMeta" class="gold mt-2">—</div>
@@ -99,6 +103,10 @@
       curMeta: $('#curMeta'), curQ: $('#curQ'), curA: $('#curA'), curControls: $('#curControls'),
       playerList: $('#playerList'), qrImg: $('#qrImg'), guestUrlText: $('#guestUrlText')
     };
+
+    const winnerInput = document.getElementById('winnerInput');
+    const winnerList = document.getElementById('winnerList');
+    const btnFinishGame = document.getElementById('btnFinishGame');
 
     async function init() {
       if (!code || !token) {
@@ -148,6 +156,24 @@
     $('#btnRound2').onclick = () => emit('host:setRound', { roundIndex: 1 });
     $('#btnFinal').onclick = () => emit('host:startFinal');
 
+    function refreshWinnerList() {
+      if (!winnerList || !state) return;
+      winnerList.innerHTML = '';
+      (state.players || []).forEach(p => {
+        const o = document.createElement('option');
+        o.value = p.name;
+        winnerList.appendChild(o);
+      });
+    }
+
+    btnFinishGame.onclick = async () => {
+      const name = (winnerInput.value || '').trim();
+      if (!name) {
+        if (!confirm('Имя не указано — взять лидера по очкам?')) return;
+      } else if (!confirm('Объявить победителем: ' + name + '?')) return;
+      await emit('host:finishGame', { winnerName: name || undefined });
+    };
+
     function render() {
       if (!state) return;
       els.title.textContent = state.title || 'Ведущий';
@@ -191,25 +217,30 @@
       const phase = state.phase;
       els.curControls.innerHTML = '';
 
-      if (!c && !phase.startsWith('final')) {
+      if (!c && !phase.startsWith('final') && phase !== 'finished') {
         els.curMeta.textContent = '—';
         els.curQ.textContent = 'Выберите вопрос на табло';
         els.curA.textContent = '';
         return;
       }
 
-      if (phase.startsWith('final') || phase === 'finished') {
+      if (phase === 'finished') {
+        els.curMeta.textContent = 'ИГРА ОКОНЧЕНА';
+        els.curQ.textContent = 'Победитель: ' + (state.announcedWinner || '—');
+        els.curA.textContent = '';
+        return;
+      }
+
+      if (phase.startsWith('final')) {
         els.curMeta.textContent = 'ФИНАЛ';
         els.curQ.textContent = state.final?.question || full?.pack?.final?.question || '…';
         els.curA.textContent = full?.pack?.final?.answer ? `Ответ: ${full.pack.final.answer}` : '';
         if (phase === 'final_bets') addBtn('Закрыть ставки', 'btn-gold', () => emit('host:lockFinalBets'));
-        if (phase === 'final_question') addBtn('Показать вопрос', 'btn-primary', () => emit('host:showFinalQuestion'));
         if (phase === 'final_answers' || phase === 'final_question') {
           (state.players || []).forEach(p => {
             addBtn(`${p.name} ✓`, 'btn-primary btn-sm', () => emit('host:judgeFinal', { playerId: p.id, correct: true }));
             addBtn(`${p.name} ✗`, 'btn-danger btn-sm', () => emit('host:judgeFinal', { playerId: p.id, correct: false }));
           });
-          addBtn('Завершить игру', 'btn-gold', () => emit('host:finishFinal'));
         }
         return;
       }
@@ -219,11 +250,11 @@
       els.curA.textContent = (full?.currentFull?.answer || c.answer) ? `Ответ: ${full?.currentFull?.answer || c.answer}` : '';
 
       if (c.type === 'cat' && !c.catPassedTo) {
-        els.curControls.appendChild(el('div', { class: 'dim', text: 'Передать «Кота»:', style: 'width:100%;margin-bottom:6px' }));
+        els.curControls.appendChild(el('div', { class: 'dim', text: 'Передать «Мешок»:', style: 'width:100%;margin-bottom:6px' }));
         (state.players || []).forEach(p => addBtn(p.name, 'btn-ghost btn-sm', () => emit('host:passCat', { toPlayerId: p.id })));
       }
       if (c.type === 'auction' && !c.auctionWinnerId) {
-        els.curControls.appendChild(el('div', { class: 'dim', text: 'Победитель аукциона:', style: 'width:100%;margin-bottom:6px' }));
+        els.curControls.appendChild(el('div', { class: 'dim', text: 'Победитель торга:', style: 'width:100%;margin-bottom:6px' }));
         (state.players || []).forEach(p => {
           addBtn(p.name, 'btn-ghost btn-sm', async () => {
             const stake = prompt(`Ставка для ${p.name} (≥ ${c.value})`, String(c.value));
@@ -247,6 +278,7 @@
     }
 
     function renderPlayers() {
+      refreshWinnerList();
       els.playerList.innerHTML = '';
       (state.players || []).forEach(p => {
         els.playerList.appendChild(el('div', { class: 'player-row' }, [
