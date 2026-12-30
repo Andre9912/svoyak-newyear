@@ -50,6 +50,7 @@ class Room {
     this.finalAnswers = new Map();
     this.finalLocked = false;
     this.finalJudged = new Map();
+    this.winnerName = null;
     this.history = [];
   }
 
@@ -119,6 +120,7 @@ class Room {
     this.buzzWinnerId = null;
     this.excludedFromBuzz.clear();
     this.answerRevealed = false;
+    this.winnerName = null;
     if (!this.chooserId && this.players.size) this.chooserId = this.players.keys().next().value;
     this.log('game_start');
   }
@@ -160,12 +162,10 @@ class Room {
     this.buzzWinnerId = null;
     this.excludedFromBuzz.clear();
     this.answerRevealed = false;
-    // Обычные и Риск×2 — кнопка сразу
     if (type === 'normal' || type === 'double') {
       this.phase = 'buzzer';
       this.buzzerOpen = true;
     } else {
-      // Мешок / Торг — сначала ведущий
       this.phase = 'question';
       this.buzzerOpen = false;
     }
@@ -307,7 +307,6 @@ class Room {
 
   lockFinalBets() {
     this.finalLocked = true;
-    // сразу вопрос + ответы
     this.phase = 'final_answers';
     for (const id of this.players.keys()) {
       if (!this.finalBets.has(id)) this.finalBets.set(id, 0);
@@ -338,7 +337,24 @@ class Room {
     return { ok: true };
   }
 
-  finishFinal() { this.phase = 'finished'; }
+  finishFinal(winnerName) {
+    return this.finishGame(winnerName);
+  }
+
+  finishGame(winnerName) {
+    this.phase = 'finished';
+    this.buzzerOpen = false;
+    this.current = null;
+    const name = (winnerName && String(winnerName).trim()) || null;
+    if (name) {
+      this.winnerName = name.slice(0, 48);
+    } else {
+      const ranked = this.getPlayersPublic().sort((a, b) => b.score - a.score);
+      this.winnerName = ranked[0]?.name || '—';
+    }
+    this.log('game_finished', { winnerName: this.winnerName });
+    return { ok: true, winnerName: this.winnerName };
+  }
 
   getPlayersPublic() {
     return Array.from(this.players.values()).map(p => ({
@@ -355,7 +371,6 @@ class Room {
 
   publicState() {
     const round = this.pack.rounds?.[this.roundIndex] || null;
-    // Табло без типов — гости не видят модификаторы заранее
     const board = round ? round.categories.map(cat => ({
       name: cat.name,
       questions: cat.questions.map(q => ({ value: q.value, played: !!q.played }))
@@ -375,7 +390,7 @@ class Room {
       };
     }
 
-    const winnerName = this.buzzWinnerId ? (this.players.get(this.buzzWinnerId)?.name || null) : null;
+    const buzzName = this.buzzWinnerId ? (this.players.get(this.buzzWinnerId)?.name || null) : null;
 
     let finalPublic = null;
     if (this.phase.startsWith('final') || this.phase === 'finished') {
@@ -398,8 +413,10 @@ class Room {
       roundIndex: this.roundIndex, roundName: round?.name || `Раунд ${this.roundIndex + 1}`,
       board, players: this.getPlayersPublic(), chooserId: this.chooserId,
       current: currentPublic, buzzerOpen: this.buzzerOpen, buzzWinnerId: this.buzzWinnerId,
-      buzzWinnerName: winnerName, answerRevealed: this.answerRevealed,
-      final: finalPublic, ranking, maxPlayers: this.maxPlayers
+      buzzWinnerName: buzzName, answerRevealed: this.answerRevealed,
+      final: finalPublic, ranking,
+      announcedWinner: this.winnerName,
+      maxPlayers: this.maxPlayers
     };
   }
 
