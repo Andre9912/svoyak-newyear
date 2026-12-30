@@ -3,72 +3,81 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
-  <meta name="apple-mobile-web-app-capable" content="yes" />
   <title>Свояк — Игрок</title>
   <link rel="stylesheet" href="/css/main.css" />
   <style>
     body {
-      display: flex; flex-direction: column; min-height: 100%; min-height: 100dvh;
-      padding: 16px;
-      background: radial-gradient(ellipse at 50% 0%, rgba(26, 92, 58, .22), transparent 50%), var(--bg);
+      min-height: 100%; min-height: 100dvh;
+      display: flex; flex-direction: column;
+      padding: 16px; background: var(--bg);
     }
-    .join-screen, .play-screen {
-      flex: 1; display: flex; flex-direction: column; align-items: center;
-      justify-content: center; gap: 20px; text-align: center;
+    .join-screen, .play-screen { flex: 1; display: flex; flex-direction: column; }
+    .join-screen { justify-content: center; max-width: 360px; margin: 0 auto; width: 100%; }
+    .join-screen h1 { font-size: 28px; margin-bottom: 8px; text-align: center; }
+    .join-screen .dim { text-align: center; margin-bottom: 20px; }
+    .join-screen label { display: block; font-size: 13px; color: var(--text-dim); margin-bottom: 6px; }
+    .join-screen input {
+      width: 100%; font-size: 18px; padding: 14px; margin-bottom: 12px; text-align: center;
     }
-    .play-screen { justify-content: space-between; padding-bottom: 24px; }
-    .name-input {
-      width: min(280px, 90vw); font-size: 20px; text-align: center; padding: 14px; font-weight: 600;
+    .join-screen .btn { width: 100%; padding: 14px; font-size: 16px; }
+    .error { color: #ff8a8a; font-size: 13px; margin-top: 8px; text-align: center; min-height: 1.2em; }
+    .play-header {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 12px; gap: 12px;
     }
-    .status-line { font-size: 15px; color: var(--text-dim); min-height: 24px; }
-    .status-line.big { font-size: 20px; font-weight: 700; color: var(--cream); }
-    .top-info {
-      width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 12px;
-    }
-    .my-score {
-      font-size: 28px; font-weight: 800; color: var(--gold); font-variant-numeric: tabular-nums;
+    .play-header .name { font-weight: 700; font-size: 18px; }
+    .play-header .score { color: var(--gold); font-weight: 800; font-size: 20px; }
+    .status {
+      text-align: center; color: var(--text-dim); font-size: 14px; margin-bottom: 12px; min-height: 1.4em;
     }
     .buzz-wrap { flex: 1; display: flex; align-items: center; justify-content: center; width: 100%; }
-    .final-bet-box {
-      width: min(320px, 92vw); display: flex; flex-direction: column; gap: 12px; align-items: center;
+    .buzz-btn {
+      width: min(80vw, 280px); height: min(80vw, 280px); border-radius: 50%;
+      border: 4px solid var(--gold); background: radial-gradient(circle at 35% 30%, #2a6b45, #0d2818);
+      color: var(--cream); font-size: 42px; font-weight: 900; letter-spacing: 0.04em;
+      cursor: pointer; box-shadow: 0 8px 32px rgba(0,0,0,.4), inset 0 2px 0 rgba(255,255,255,.1);
+      -webkit-tap-highlight-color: transparent; touch-action: manipulation;
     }
-    .final-bet-box input {
-      width: 100%; font-size: 24px; text-align: center; font-weight: 700;
+    .buzz-btn:disabled { opacity: 0.4; cursor: not-allowed; border-color: var(--border); }
+    .buzz-btn:not(:disabled):active { transform: scale(0.96); }
+    .buzz-btn.won { border-color: var(--green-bright); background: radial-gradient(circle at 35% 30%, #1a8a50, #0d2818); }
+    .buzz-btn.taken { border-color: var(--danger); }
+    .final-box {
+      background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px;
+      padding: 16px; margin-top: 12px;
     }
+    .final-box input, .final-box textarea { width: 100%; margin: 8px 0; font-size: 16px; }
+    .final-box .btn { width: 100%; margin-top: 8px; }
   </style>
 </head>
 <body>
   <div id="joinScreen" class="join-screen">
-    <div>
-      <div style="font-size:28px;font-weight:900;margin-bottom:4px">СВОЯК <span class="gold">НГ</span></div>
-      <div class="dim" id="joinCode">Код: —</div>
-    </div>
-    <input class="name-input" id="nameInput" maxlength="24" placeholder="Ваше имя" autocomplete="off" />
-    <button class="btn btn-gold btn-lg" id="btnJoin">Войти в игру</button>
-    <div class="status-line" id="joinError"></div>
+    <h1>Свояк</h1>
+    <p class="dim" id="joinCode">—</p>
+    <label for="nameInput">Ваше имя</label>
+    <input id="nameInput" maxlength="24" placeholder="Как вас зовут?" autocomplete="nickname" />
+    <button class="btn btn-primary" id="btnJoin">Войти</button>
+    <div class="error" id="joinError"></div>
   </div>
 
   <div id="playScreen" class="play-screen hidden">
-    <div class="top-info">
+    <div class="play-header">
       <div>
-        <div style="font-weight:700" id="myName">—</div>
+        <div class="name" id="myName">—</div>
         <div class="dim" style="font-size:13px" id="phaseText">—</div>
       </div>
-      <div class="my-score" id="myScore">0</div>
+      <div class="score" id="myScore">0</div>
     </div>
-
+    <div class="status" id="statusText">Ждите</div>
     <div class="buzz-wrap">
       <button class="buzz-btn" id="buzzBtn" disabled>ЖМИ!</button>
     </div>
-
-    <div class="status-line big" id="statusText">Ожидание…</div>
-
-    <div id="finalBox" class="final-bet-box hidden">
-      <div class="dim">Ваша ставка (макс. <span id="maxBet">0</span>)</div>
+    <div class="final-box hidden" id="finalBox">
+      <div class="dim" style="margin-bottom:4px">Ставка (макс. <span id="maxBet">0</span>)</div>
       <input type="number" id="betInput" min="0" value="0" />
-      <button class="btn btn-primary w-full" id="btnBet">Поставить</button>
-      <input class="name-input" id="answerInput" placeholder="Ваш ответ" style="display:none" />
-      <button class="btn btn-gold w-full hidden" id="btnAnswer">Отправить ответ</button>
+      <button class="btn btn-gold" id="btnBet">Поставить</button>
+      <textarea id="answerInput" rows="2" placeholder="Ваш ответ" style="display:none"></textarea>
+      <button class="btn btn-primary hidden" id="btnAnswer">Отправить ответ</button>
     </div>
   </div>
 
@@ -77,25 +86,24 @@
   <script>
     const q = getQuery();
     const code = (q.code || '').toUpperCase();
-    const SESSION_KEY = 'svoyak_session_' + code;
-
-    let state = null;
+    const SESSION_KEY = 'svoyak_guest_' + code;
     let me = null;
+    let state = null;
     let myBetDone = false;
     let myAnswerDone = false;
     const socket = connectSocket();
 
     const joinScreen = $('#joinScreen');
     const playScreen = $('#playScreen');
+    const joinCode = $('#joinCode');
     const nameInput = $('#nameInput');
     const btnJoin = $('#btnJoin');
     const joinError = $('#joinError');
-    const joinCode = $('#joinCode');
-    const buzzBtn = $('#buzzBtn');
-    const statusText = $('#statusText');
-    const phaseText = $('#phaseText');
     const myName = $('#myName');
     const myScore = $('#myScore');
+    const phaseText = $('#phaseText');
+    const statusText = $('#statusText');
+    const buzzBtn = $('#buzzBtn');
     const finalBox = $('#finalBox');
     const betInput = $('#betInput');
     const btnBet = $('#btnBet');
@@ -170,42 +178,45 @@
         } else if (res?.status === 'taken') {
           buzzBtn.classList.add('taken');
           buzzBtn.textContent = 'ЗАНЯТО';
-          statusText.textContent = 'Уже занято';
+          statusText.textContent = 'Опоздал';
+        } else if (res?.status === 'excluded') {
+          statusText.textContent = 'Вы уже отвечали на этот вопрос';
+        } else {
+          statusText.textContent = res?.error || 'Нельзя';
         }
       });
     });
 
     btnBet.onclick = () => {
-      const amount = Number(betInput.value) || 0;
+      const amount = Number(betInput.value);
       btnBet.disabled = true;
       socket.emit('guest:finalBet', { amount }, (res) => {
-        btnBet.disabled = false;
-        if (res?.ok) {
-          myBetDone = true;
-          const a = res.amount != null ? res.amount : amount;
-          statusText.textContent = `Ставка принята: ${a}`;
-          betInput.disabled = true;
-          btnBet.textContent = 'Ставка принята';
-        } else {
+        if (!res?.ok) {
+          btnBet.disabled = false;
           statusText.textContent = res?.error || 'Ошибка ставки';
+          return;
         }
+        myBetDone = true;
+        betInput.disabled = true;
+        btnBet.textContent = 'Ставка принята';
+        statusText.textContent = 'Ставка: ' + (res.amount ?? amount);
       });
     };
 
     btnAnswer.onclick = () => {
-      const text = (answerInput.value || '').trim();
-      if (!text) { statusText.textContent = 'Введите ответ'; return; }
+      const answer = (answerInput.value || '').trim();
+      if (!answer) return;
       btnAnswer.disabled = true;
-      socket.emit('guest:finalAnswer', { answer: text }, (res) => {
-        if (res?.ok) {
-          myAnswerDone = true;
-          statusText.textContent = 'Ответ отправлен ✓';
-          answerInput.disabled = true;
-          btnAnswer.textContent = 'Отправлено';
-        } else {
+      socket.emit('guest:finalAnswer', { answer }, (res) => {
+        if (!res?.ok) {
           btnAnswer.disabled = false;
           statusText.textContent = res?.error || 'Ошибка';
+          return;
         }
+        myAnswerDone = true;
+        answerInput.disabled = true;
+        btnAnswer.textContent = 'Ответ отправлен';
+        statusText.textContent = 'Ответ принят';
       });
     };
 
@@ -214,7 +225,8 @@
       phaseText.textContent = phaseLabel(state.phase);
       myScore.textContent = formatScore(me.score);
 
-      const isBuzz = state.phase === 'buzzer' && state.buzzerOpen;
+      // Главное: кнопка жива, если сервер открыл баззер и никто ещё не занял
+      const isBuzz = !!state.buzzerOpen && !state.buzzWinnerId;
       const iAmWinner = state.buzzWinnerId === me.id;
       const someoneElse = state.buzzWinnerId && state.buzzWinnerId !== me.id;
 
@@ -271,6 +283,12 @@
           buzzBtn.disabled = false;
           buzzBtn.textContent = 'ЖМИ!';
           statusText.textContent = 'Кнопка открыта!';
+        } else if (state.phase === 'special') {
+          buzzBtn.disabled = true;
+          buzzBtn.textContent = 'ЖДИ';
+          statusText.textContent = state.current?.modifier
+            ? ('Сюрприз: ' + state.current.modifier)
+            : 'Сюрприз на экране';
         } else if (state.phase === 'answering') {
           buzzBtn.disabled = true;
           buzzBtn.textContent = '…';
