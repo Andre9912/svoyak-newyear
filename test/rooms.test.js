@@ -9,9 +9,8 @@ test('question starts closed and server grants only one buzzer winner', () => {
   const b = room.addPlayer('Борис').player;
   room.startGame();
   assert.equal(room.selectQuestion(0, 0).ok, true);
-  assert.equal(room.phase, 'question');
-  assert.equal(room.buzzerOpen, false);
-  assert.equal(room.openBuzzer().ok, true);
+  assert.equal(room.phase, 'buzzer');
+  assert.equal(room.buzzerOpen, true, 'selection must open the buzzer for all connected players');
   assert.equal(room.buzz(a.id).ok, true);
   assert.equal(room.buzz(b.id).ok, false);
   assert.equal(room.buzzWinnerId, a.id);
