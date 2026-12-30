@@ -56,21 +56,6 @@
     .rank-list li:first-child {
       border-color: var(--gold); box-shadow: 0 0 20px rgba(212, 175, 55, .2);
     }
-    .modifier-splash {
-      font-size: clamp(48px, 12vw, 96px);
-      font-weight: 900;
-      color: var(--gold);
-      text-align: center;
-      letter-spacing: 0.06em;
-      text-shadow: 0 0 40px rgba(212, 175, 55, 0.4);
-      margin: 24px 0;
-    }
-    .modifier-hint {
-      font-size: clamp(18px, 3vw, 28px);
-      color: var(--cream);
-      text-align: center;
-      opacity: 0.9;
-    }
   </style>
 </head>
 <body>
@@ -200,6 +185,14 @@
       if (showBoard) renderBoard();
       if (isFinished) renderFinished();
       renderOverlay();
+
+      // Вопрос — отдельный полноэкранный слой, табло не видно
+      const overlayOn = els.overlay && !els.overlay.classList.contains('hidden');
+      if (overlayOn) {
+        els.boardView.classList.add('hidden');
+        els.lobbyView.classList.add('hidden');
+        els.finishedView.classList.add('hidden');
+      }
     }
 
     function renderPlayers() {
