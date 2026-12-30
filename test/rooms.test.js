@@ -66,6 +66,7 @@ test('final answer can be judged only once per player', () => {
   room.startFinal();
   room.setFinalBet(player.id, 50);
   room.lockFinalBets();
+  room.setFinalAnswer(player.id, 'ответ игрока');
   assert.equal(room.judgeFinal(player.id, true).ok, true);
   assert.equal(player.score, 150);
   assert.equal(room.judgeFinal(player.id, false).ok, false);
