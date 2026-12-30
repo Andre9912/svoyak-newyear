@@ -106,7 +106,6 @@ a:hover { text-decoration: underline; }
 .player-chip.offline { opacity: 0.5; }
 .player-chip .score { color: var(--gold); font-weight: 700; }
 
-/* Вопрос на весь экран поверх всего */
 .question-overlay {
   position: fixed !important;
   inset: 0 !important;
@@ -157,24 +156,3 @@ input:focus, textarea:focus { outline: 2px solid rgba(212,175,55,.35); }
 .mt-4 { margin-top: 16px; }
 .w-full { width: 100%; }
 .text-center { text-align: center; }
-
-.snow {
-  pointer-events: none;
-  position: fixed;
-  inset: 0;
-  overflow: hidden;
-  z-index: 0;
-}
-.snow i {
-  position: absolute;
-  top: -10px;
-  color: rgba(245, 240, 230, 0.7);
-  font-style: normal;
-  animation: fall linear infinite;
-  text-shadow: 0 0 6px rgba(255,255,255,0.3);
-}
-@keyframes fall {
-  0%   { transform: translateY(-10vh) translateX(0) rotate(0deg); opacity: 0; }
-  10%  { opacity: 0.85; }
-  100% { transform: translateY(110vh) translateX(40px) rotate(360deg); opacity: 0.2; }
-}
