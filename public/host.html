@@ -162,21 +162,19 @@
     function setGuestQr(url) {
       if (els.guestUrlText) els.guestUrlText.textContent = url;
       if (els.guestLink) els.guestLink.href = url;
-      if (els.qrImg) {
-        els.qrImg.removeAttribute('src');
-        els.qrImg.alt = 'QR-код будет загружен с сервера';
-      }
     }
 
-    async function loadQr() {
-      const fallback = window.location.origin + '/guest.html?code=' + code;
-      setGuestQr(fallback);
-      try {
-        const res = await fetch('/api/rooms/' + code + '/qr');
-        const data = await res.json();
-        if (data.qr) els.qrImg.src = data.qr;
-        if (data.url) setGuestQr(data.url);
-      } catch (_) {}
+    function loadQr() {
+      const url = window.location.origin + '/g/' + encodeURIComponent(code);
+      setGuestQr(url);
+      if (!els.qrImg) return;
+      els.qrImg.alt = 'QR-код для входа в игру';
+      els.qrImg.onerror = () => {
+        els.qrImg.removeAttribute('src');
+        els.qrImg.alt = 'Не удалось загрузить QR-код. Используйте короткую ссылку ниже.';
+      };
+      // PNG генерируется самим сервером. Не зависит от внешних QR API.
+      els.qrImg.src = '/api/rooms/' + encodeURIComponent(code) + '/qr.png?v=' + Date.now();
     }
 
     $('#btnStart').onclick = () => emit('host:start');
