@@ -103,7 +103,7 @@ class Room {
 
   setScore(id, score) {
     const p = this.players.get(id);
-    if (!p) return { ok: false, error: 'Некорректный счёт' };
+    if (!p) return { ok: false, error: 'Игрок не найден' };
     const s = Number(score);
     if (!Number.isFinite(s)) return { ok: false, error: 'Некорректный счёт' };
     p.score = Math.round(s);
@@ -223,9 +223,9 @@ class Room {
 
   reopenBuzzer() {
     if (!this.current) return { ok: false, error: 'Нет вопроса' };
-    if (this.buzzWinnerId) this.excludedFromBuzz.add(this.buzzWinnerId);
+    this.excludedFromBuzz.clear();
     this.buzzWinnerId = null;
-    if (this.current) this.current.questionRevealed = true;
+    this.current.questionRevealed = true;
     this.buzzerOpen = true;
     this.phase = 'buzzer';
     this.answerRevealed = false;
