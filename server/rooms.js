@@ -114,6 +114,7 @@ class Room {
 
   startGame() {
     for (const round of (this.pack.rounds || [])) for (const cat of (round.categories || [])) for (const q of (cat.questions || [])) q.played = false;
+    for (const player of this.players.values()) player.score = 0;
     this.phase = 'playing';
     this.roundIndex = 0;
     this.current = null;
@@ -148,6 +149,7 @@ class Room {
   }
 
   selectQuestion(catIdx, qIdx) {
+    if (this.phase !== 'playing' || this.current) return { ok: false, error: 'Сначала завершите текущий вопрос' };
     const round = this.pack.rounds[this.roundIndex];
     if (!round) return { ok: false, error: 'Нет раунда' };
     const cat = round.categories[catIdx];
@@ -338,6 +340,7 @@ class Room {
     if (this.phase !== 'final_answers' || !this.finalLocked) return { ok: false, error: 'Сначала закройте ставки и покажите финальный вопрос' };
     if (!this.players.has(playerId)) return { ok: false, error: 'Игрок не найден' };
     if (this.finalJudged.has(playerId)) return { ok: false, error: 'Ответ этого игрока уже оценён' };
+    if (!this.finalAnswers.has(playerId)) return { ok: false, error: 'Игрок ещё не отправил финальный ответ' };
     const bet = this.finalBets.get(playerId) || 0;
     const p = this.players.get(playerId);
     if (correct) p.score += bet; else p.score -= bet;
