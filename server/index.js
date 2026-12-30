@@ -195,7 +195,8 @@ io.on('connection', (socket) => {
     ['host:lockFinalBets', (p, room) => { room.lockFinalBets(); return { ok: true }; }],
     ['host:showFinalQuestion', (p, room) => { room.showFinalQuestion(); return { ok: true }; }],
     ['host:judgeFinal', (p, room) => room.judgeFinal(p?.playerId, p?.correct === true)],
-    ['host:finishFinal', (p, room) => { room.finishFinal(); return { ok: true }; }],
+    ['host:finishFinal', (p, room) => room.finishFinal(p?.winnerName)],
+    ['host:finishGame', (p, room) => room.finishGame(p?.winnerName)],
     ['host:setAuctionWinner', (p, room) => room.setAuctionWinner(p?.playerId, p?.stake)],
     ['host:passCat', (p, room) => room.passCat(p?.toPlayerId)],
   ];
@@ -232,7 +233,7 @@ io.on('connection', (socket) => {
     const result = room.setFinalBet(playerId, payload?.amount);
     if (!result.ok) return cb?.({ ok: false, error: result.error });
     broadcast(room);
-    cb?.({ ok: true });
+    cb?.(result);
   });
 
   socket.on('guest:finalAnswer', (payload, cb) => {
