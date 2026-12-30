@@ -45,7 +45,15 @@ function phaseLabel(phase) {
   return map[phase] || phase;
 }
 function connectSocket() {
-  return io({ transports: ['websocket', 'polling'], reconnection: true, reconnectionAttempts: 20 });
+  return io({
+    transports: ['polling', 'websocket'],
+    upgrade: true,
+    reconnection: true,
+    reconnectionAttempts: 30,
+    reconnectionDelay: 1000,
+    reconnectionDelayMax: 8000,
+    timeout: 30000
+  });
 }
 function saveSession(key, data) {
   try { localStorage.setItem(key, JSON.stringify(data)); } catch (_) {}
