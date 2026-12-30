@@ -179,8 +179,15 @@ class Room {
     this.excludedFromBuzz.clear();
     this.answerRevealed = false;
     this.current.questionRevealed = (type === 'normal' || type === 'double');
-    this.phase = (type === 'normal' || type === 'double') ? 'question' : 'special';
-    this.buzzerOpen = false;
+    // Обычные вопросы и «Риск ×2» сразу открывают buzzer всем игрокам.
+    // Спецвопросы сначала требуют разрешить механику «Мешка» или «Торга».
+    if (type === 'normal' || type === 'double') {
+      this.phase = 'buzzer';
+      this.buzzerOpen = true;
+    } else {
+      this.phase = 'special';
+      this.buzzerOpen = false;
+    }
     this.log('select_question', { catIdx, qIdx, type });
     return { ok: true };
   }
