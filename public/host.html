@@ -270,9 +270,11 @@
               text: p.name + ': ' + (answer || 'ответ не отправлен') + (judged ? ' · оценён' : ''),
               style: 'width:100%;padding:6px 0;border-bottom:1px solid var(--border-soft)'
             }));
-            if (!judged) {
+            if (!judged && answer) {
               addBtn(p.name + ' ✓', 'btn-primary btn-sm', () => emit('host:judgeFinal', { playerId: p.id, correct: true }));
               addBtn(p.name + ' ✗', 'btn-danger btn-sm', () => emit('host:judgeFinal', { playerId: p.id, correct: false }));
+            } else if (!judged) {
+              els.curControls.appendChild(el('span', { class: 'dim', text: 'Оценка появится после ответа', style: 'font-size:12px;padding:4px 0' }));
             }
           });
         }
