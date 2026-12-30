@@ -262,7 +262,7 @@
 
     async function loadQr() {
       try {
-        const res = await fetch(`/api/rooms/${code}/qr`);
+        const res = await fetch('/api/rooms/' + code + '/qr');
         const data = await res.json();
         if (data.qr) els.qrImg.src = data.qr;
       } catch (_) {}
@@ -314,8 +314,8 @@
     function renderBoard() {
       const board = state.board || [];
       const cols = Math.max(board.length, 1);
-      els.boardHeader.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
-      els.boardBody.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+      els.boardHeader.style.gridTemplateColumns = 'repeat(' + cols + ', 1fr)';
+      els.boardBody.style.gridTemplateColumns = 'repeat(' + cols + ', 1fr)';
       els.boardHeader.innerHTML = '';
       els.boardBody.innerHTML = '';
       board.forEach(cat => {
@@ -349,7 +349,7 @@
       els.rankList.innerHTML = '';
       (state.ranking || state.players || []).forEach((p, i) => {
         els.rankList.appendChild(el('li', {}, [
-          el('span', { text: `${i + 1}. ${p.name}` }),
+          el('span', { text: (i + 1) + '. ' + p.name }),
           el('span', { class: 'gold', text: formatScore(p.score) })
         ]));
       });
@@ -377,7 +377,7 @@
         els.overlay.classList.remove('hidden');
         const mod = c.modifier || typeLabel(c.type);
         els.qMeta.textContent = mod
-          ? `${c.categoryName || ''} · ${mod}`
+          ? (c.categoryName || '') + ' · ' + mod
           : (c.categoryName || '');
         els.qValue.textContent = c.value != null ? c.value : '';
         els.qText.textContent = c.question || '';
