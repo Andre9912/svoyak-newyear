@@ -7,9 +7,9 @@
   <link rel="stylesheet" href="/css/main.css" />
   <style>
     body {
-      display: flex; flex-direction: column; height: 100%; min-height: 100%; overflow: hidden;
-      padding: 16px 24px 20px;
-      background: radial-gradient(ellipse at 50% -10%, rgba(26, 92, 58, .2), transparent 45%), var(--bg);
+      display: flex; flex-direction: column; height: 100%; min-height: 100vh;
+      overflow: hidden; padding: 16px 24px 20px;
+      background: var(--bg); color: var(--text);
     }
     header {
       display: flex; align-items: center; justify-content: space-between;
@@ -18,34 +18,35 @@
     .title-block h1 { font-size: clamp(22px, 3vw, 32px); font-weight: 900; }
     .title-block .sub { color: var(--text-dim); font-size: 14px; margin-top: 2px; }
     .players-row { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; }
-    main { flex: 1; display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow: hidden; }
+    main { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
     .board-wrap { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
-    .board { grid-template-columns: repeat(5, 1fr); }
-    .board-header { grid-template-columns: repeat(5, 1fr); margin-bottom: 8px; flex-shrink: 0; }
+    .board, .board-header { display: grid; gap: 10px; }
+    .board-header { flex-shrink: 0; margin-bottom: 8px; }
     .lobby-view {
       flex: 1; display: flex; flex-direction: column; align-items: center;
-      justify-content: center; gap: 24px; text-align: center;
+      justify-content: center; gap: 20px; text-align: center;
     }
-    .lobby-view .code-big {
-      font-size: clamp(48px, 12vw, 96px); font-weight: 900;
-      letter-spacing: .2em; color: var(--gold);
+    .code-big {
+      font-size: clamp(56px, 14vw, 120px); font-weight: 900;
+      letter-spacing: 0.18em; color: var(--gold); line-height: 1;
     }
-    .qr-box {
-      background: var(--cream); padding: 16px; border-radius: 12px; display: inline-block;
+    .lobby-hint { color: var(--text-dim); font-size: 18px; max-width: 520px; line-height: 1.4; }
+    .guest-url {
+      font-size: 16px; color: var(--cream); word-break: break-all;
+      max-width: 90vw; padding: 12px 16px; background: var(--bg-card);
+      border: 1px solid var(--border); border-radius: 10px;
     }
-    .qr-box img { display: block; width: 240px; height: 240px; }
-    .lobby-hint { color: var(--text-dim); font-size: 18px; max-width: 420px; line-height: 1.4; }
     .finished-view {
       flex: 1; display: flex; flex-direction: column; align-items: center;
       justify-content: center; gap: 16px; padding: 24px;
     }
     .finished-view h2 {
       font-size: clamp(28px, 5vw, 42px); color: var(--gold);
-      text-align: center; max-width: 900px; line-height: 1.3; font-weight: 700;
+      text-align: center; max-width: 900px; line-height: 1.3;
     }
-    .finished-view .winner-name {
+    .winner-name {
       font-size: clamp(44px, 9vw, 80px); font-weight: 900; color: var(--cream);
-      text-align: center; margin: 8px 0 28px; line-height: 1.1;
+      text-align: center; margin: 8px 0 28px;
     }
     .rank-list { list-style: none; width: min(420px, 90vw); }
     .rank-list li {
@@ -53,8 +54,10 @@
       margin-bottom: 8px; background: var(--bg-card); border: 1px solid var(--border);
       border-radius: 8px; font-size: 20px; font-weight: 600;
     }
-    .rank-list li:first-child {
-      border-color: var(--gold); box-shadow: 0 0 20px rgba(212, 175, 55, .2);
+    .rank-list li:first-child { border-color: var(--gold); }
+    #status {
+      position: fixed; left: 12px; bottom: 12px; font-size: 12px;
+      color: var(--text-muted); z-index: 20;
     }
   </style>
 </head>
@@ -74,11 +77,11 @@
   <main>
     <div id="lobbyView" class="lobby-view">
       <div>
-        <div class="dim" style="margin-bottom:8px">Код комнаты</div>
+        <div class="dim" style="margin-bottom:8px;font-size:18px">Код комнаты</div>
         <div class="code-big" id="lobbyCode">·····</div>
       </div>
-      <div class="qr-box"><img id="qrImg" alt="QR" width="240" height="240" /></div>
-      <p class="lobby-hint">Отсканируйте QR-код телефоном или введите код на странице гостя</p>
+      <div class="guest-url" id="guestUrlText">—</div>
+      <p class="lobby-hint">Гости открывают ссылку на телефоне и вводят этот код</p>
     </div>
 
     <div id="boardView" class="board-wrap hidden">
@@ -87,7 +90,7 @@
     </div>
 
     <div id="finishedView" class="finished-view hidden">
-      <h2 id="winnerAnnounce">Победитель новогоднего шоу «Свояк» становится</h2>
+      <h2>Победитель новогоднего шоу «Свояк» становится</h2>
       <div class="winner-name" id="winnerNameBig">—</div>
       <ul class="rank-list" id="rankList"></ul>
     </div>
@@ -103,307 +106,261 @@
     </div>
   </div>
 
+  <div id="status">подключение…</div>
+
   <script src="/socket.io/socket.io.js"></script>
   <script src="/js/client.js"></script>
   <script>
-    const q = getQuery();
-    const code = (q.code || '').toUpperCase();
-    let state = null;
-    let socket = null;
-    let joined = false;
+    (function () {
+      var q = getQuery();
+      var code = (q.code || '').toUpperCase();
+      var state = null;
+      var socket = null;
+      var joined = false;
 
-    const els = {
-      gameTitle: $('#gameTitle'), roundName: $('#roundName'), phaseBadge: $('#phaseBadge'),
-      roomCode: $('#roomCode'), playersRow: $('#playersRow'), lobbyView: $('#lobbyView'),
-      lobbyCode: $('#lobbyCode'), qrImg: $('#qrImg'), boardView: $('#boardView'),
-      boardHeader: $('#boardHeader'), boardBody: $('#boardBody'), finishedView: $('#finishedView'),
-      rankList: $('#rankList'), overlay: $('#questionOverlay'), qMeta: $('#qMeta'),
-      qValue: $('#qValue'), qText: $('#qText'), qAnswer: $('#qAnswer'), qWinner: $('#qWinner')
-    };
-
-    function showBoot(msg) {
-      let boot = document.getElementById('bootScreen');
-      if (!boot) {
-        boot = document.createElement('div');
-        boot.id = 'bootScreen';
-        boot.style.cssText = 'position:fixed;inset:0;z-index:100000;background:#0a1f14;color:#f5f0e6;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;text-align:center;font-size:22px;';
-        document.body.appendChild(boot);
-      }
-      boot.style.display = 'flex';
-      boot.innerHTML = '<div style="font-size:28px;font-weight:700;margin-bottom:12px">Новогодний Свояк</div><div style="color:#a8b5a0">' + msg + '</div>';
-    }
-    function hideBoot() {
-      const boot = document.getElementById('bootScreen');
-      if (boot) boot.style.display = 'none';
-    }
-
-    async function wakeServer() {
-      const ctrl = new AbortController();
-      const t = setTimeout(() => ctrl.abort(), 90000);
-      try {
-        showBoot('Подключение к серверу…<br><span style="font-size:16px">Если сервер спал — подождите до минуты</span>');
-        await fetch('/api/health', { signal: ctrl.signal, cache: 'no-store' });
-        return true;
-      } catch (e) {
-        showBoot('Сервер не отвечает. Повтор через 3 сек…');
-        return false;
-      } finally {
-        clearTimeout(t);
-      }
-    }
-
-    function doJoin() {
-      return new Promise((resolve) => {
-        if (!socket || !socket.connected) {
-          resolve({ ok: false, error: 'Нет соединения' });
-          return;
-        }
-        const timer = setTimeout(() => resolve({ ok: false, error: 'Таймаут входа' }), 20000);
-        socket.emit('join', { code, role: 'tv' }, (res) => {
-          clearTimeout(timer);
-          resolve(res || { ok: false, error: 'Нет ответа' });
-        });
-      });
-    }
-
-    function loadQr() {
-      if (!code || !els.qrImg) return;
-      const url = window.location.origin + '/guest.html?code=' + encodeURIComponent(code);
-      els.qrImg.src = 'https://api.qrserver.com/v1/create-qr-code/?size=280x280&margin=8&data=' + encodeURIComponent(url);
-      els.qrImg.onerror = function () {
-        this.onerror = null;
-        this.src = 'https://quickchart.io/qr?size=280&text=' + encodeURIComponent(url);
+      var els = {
+        gameTitle: document.getElementById('gameTitle'),
+        roundName: document.getElementById('roundName'),
+        phaseBadge: document.getElementById('phaseBadge'),
+        roomCode: document.getElementById('roomCode'),
+        playersRow: document.getElementById('playersRow'),
+        lobbyView: document.getElementById('lobbyView'),
+        lobbyCode: document.getElementById('lobbyCode'),
+        guestUrlText: document.getElementById('guestUrlText'),
+        boardView: document.getElementById('boardView'),
+        boardHeader: document.getElementById('boardHeader'),
+        boardBody: document.getElementById('boardBody'),
+        finishedView: document.getElementById('finishedView'),
+        rankList: document.getElementById('rankList'),
+        overlay: document.getElementById('questionOverlay'),
+        qMeta: document.getElementById('qMeta'),
+        qValue: document.getElementById('qValue'),
+        qText: document.getElementById('qText'),
+        qAnswer: document.getElementById('qAnswer'),
+        qWinner: document.getElementById('qWinner'),
+        status: document.getElementById('status')
       };
-      fetch('/api/rooms/' + code + '/qr').then(r => r.json()).then(data => {
-        if (data.qr) els.qrImg.src = data.qr;
-      }).catch(function () {});
-    }
 
-    async function connectAndJoin() {
-      if (!code) {
-        showBoot('Укажите код комнаты в ссылке:<br>?code=XXXXX');
+      function setStatus(t) {
+        if (els.status) els.status.textContent = t;
+      }
+
+      if (code) {
+        els.roomCode.textContent = code;
+        els.lobbyCode.textContent = code;
+        els.guestUrlText.textContent = location.origin + '/guest.html?code=' + code;
+      } else {
+        setStatus('Нет кода в ссылке');
         return;
       }
 
-      for (let i = 0; i < 5; i++) {
-        const ok = await wakeServer();
-        if (ok) break;
-        await new Promise(r => setTimeout(r, 3000));
-        if (i === 4) {
-          showBoot('Не удалось достучаться до сервера.<br>Откройте сайт на ноутбуке, подождите загрузки,<br>затем обновите эту страницу на ТВ.');
-          return;
-        }
-      }
-
-      showBoot('Соединение…');
-
-      socket = io({
-        transports: ['polling', 'websocket'],
-        reconnection: true,
-        reconnectionAttempts: 30,
-        reconnectionDelay: 1500,
-        reconnectionDelayMax: 8000,
-        timeout: 30000,
-        forceNew: true
-      });
-
-      socket.on('connect', async () => {
-        showBoot('Вход в комнату…');
-        const res = await doJoin();
-        if (res && res.ok) {
-          joined = true;
-          state = res.state;
-          hideBoot();
-          render();
-          loadQr();
-        } else {
-          showBoot(((res && res.error) || 'Ошибка входа') + '<br>Повтор…');
-          setTimeout(async () => {
-            const res2 = await doJoin();
-            if (res2 && res2.ok) {
-              joined = true;
-              state = res2.state;
-              hideBoot();
-              render();
-              loadQr();
-            } else {
-              showBoot(((res2 && res2.error) || 'Не вошли') + '<br>Обновите страницу через 10 сек');\n            }
-          }, 2000);
-        }
-      });
-
-      socket.on('disconnect', () => {
-        joined = false;
-        showBoot('Связь пропала. Переподключение…');
-      });
-
-      socket.on('connect_error', () => {
-        showBoot('Ошибка сети. Пробуем ещё…');
-      });
-
-      socket.on('state', (s) => {
-        state = s;
-        if (joined) {
-          hideBoot();
-          render();
-        }
-      });
-
-      socket.on('players:update', (players) => {
-        if (state) { state.players = players; renderPlayers(); }
-      });
-    }
-
-    if (code) {
-      if (els.roomCode) els.roomCode.textContent = code;
-      if (els.lobbyCode) els.lobbyCode.textContent = code;
-      loadQr();
-    }
-    connectAndJoin();
-
-    function render() {
-      if (!state) return;
-      els.gameTitle.textContent = state.title || 'Новогодний Свояк';
-      els.roundName.textContent = state.roundName || '';
-      els.phaseBadge.textContent = phaseLabel(state.phase);
-      els.phaseBadge.className = 'phase-badge' + (state.buzzerOpen ? ' warn' : state.phase === 'playing' ? ' active' : '');
-      els.roomCode.textContent = state.code;
-      els.lobbyCode.textContent = state.code;
-      renderPlayers();
-
-      const isLobby = state.phase === 'lobby';
-      const isFinished = state.phase === 'finished';
-      const showBoard = !isLobby && !isFinished;
-
-      els.lobbyView.classList.toggle('hidden', !isLobby);
-      els.boardView.classList.toggle('hidden', !showBoard);
-      els.finishedView.classList.toggle('hidden', !isFinished);
-
-      if (showBoard) renderBoard();
-      if (isFinished) renderFinished();
-      renderOverlay();
-
-      const overlayOn = els.overlay && !els.overlay.classList.contains('hidden');
-      if (overlayOn) {
-        els.boardView.classList.add('hidden');
-        els.lobbyView.classList.add('hidden');
-        els.finishedView.classList.add('hidden');
-      }
-    }
-
-    function renderPlayers() {
-      els.playersRow.innerHTML = '';
-      (state.players || []).forEach(p => {
-        const chip = el('div', {
-          class: 'player-chip' + (p.id === state.chooserId ? ' chooser' : '') + (!p.online ? ' offline' : '')
-        }, [
-          el('span', { class: 'name', text: p.name }),
-          el('span', { class: 'score', text: formatScore(p.score) })
-        ]);
-        els.playersRow.appendChild(chip);
-      });
-    }
-
-    function renderBoard() {
-      const board = state.board || [];
-      const cols = Math.max(board.length, 1);
-      els.boardHeader.style.gridTemplateColumns = 'repeat(' + cols + ', 1fr)';
-      els.boardBody.style.gridTemplateColumns = 'repeat(' + cols + ', 1fr)';
-      els.boardHeader.innerHTML = '';
-      els.boardBody.innerHTML = '';
-      board.forEach(cat => {
-        els.boardHeader.appendChild(el('div', { class: 'board-cat', text: cat.name }));
-      });
-      for (let r = 0; r < 5; r++) {
-        board.forEach(cat => {
-          const qq = cat.questions[r];
-          if (!qq) {
-            els.boardBody.appendChild(el('div', { class: 'board-cell played', text: '—' }));
-            return;
+      function joinRoom() {
+        if (!socket || !socket.connected) return;
+        setStatus('вход в комнату…');
+        socket.emit('join', { code: code, role: 'tv' }, function (res) {
+          if (res && res.ok) {
+            joined = true;
+            state = res.state;
+            setStatus('ок');
+            render();
+          } else {
+            setStatus((res && res.error) || 'комната не найдена');
           }
-          const cls = ['board-cell'];
-          if (qq.played) cls.push('played');
-          els.boardBody.appendChild(el('div', {
-            class: cls.join(' '),
-            text: qq.played ? '' : String(qq.value)
-          }));
         });
       }
-    }
 
-    function renderFinished() {
-      const w = state.announcedWinner
-        || (state.ranking && state.ranking[0] && state.ranking[0].name)
-        || '—';
-      const big = document.getElementById('winnerNameBig');
-      if (big) big.textContent = w;
-      const ann = document.getElementById('winnerAnnounce');
-      if (ann) ann.textContent = 'Победитель новогоднего шоу «Свояк» становится';
-      els.rankList.innerHTML = '';
-      (state.ranking || state.players || []).forEach((p, i) => {
-        els.rankList.appendChild(el('li', {}, [
-          el('span', { text: (i + 1) + '. ' + p.name }),
-          el('span', { class: 'gold', text: formatScore(p.score) })
-        ]));
-      });
-    }
+      function start() {
+        setStatus('связь…');
+        socket = io({
+          transports: ['polling', 'websocket'],
+          reconnection: true,
+          reconnectionAttempts: 50,
+          reconnectionDelay: 1000,
+          timeout: 45000
+        });
 
-    function renderOverlay() {
-      const c = state.current;
-      const showSpecial = c && state.phase === 'special';
-      const show = c && ['question', 'buzzer', 'answering', 'revealed'].includes(state.phase);
-      const showFinal = state.final && ['final_question', 'final_answers'].includes(state.phase);
+        socket.on('connect', function () {
+          setStatus('соединено');
+          joinRoom();
+        });
 
-      if (showSpecial) {
-        els.overlay.classList.remove('hidden');
-        const mod = c.modifier || typeLabel(c.type) || 'Сюрприз';
-        els.qMeta.textContent = c.categoryName || '';
-        els.qValue.textContent = c.value != null ? c.value : '';
-        els.qText.innerHTML = '<div class="modifier-splash">' + mod + '</div>' +
-          '<div class="modifier-hint">' +
-          (c.type === 'cat' ? 'Вопрос передадут другому игроку' :
-           c.type === 'auction' ? 'Идёт торговля за право ответа' : '') +
-          '</div>';
-        els.qAnswer.classList.add('hidden');
-        els.qWinner.classList.add('hidden');
-      } else if (show) {
-        els.overlay.classList.remove('hidden');
-        const mod = c.modifier || typeLabel(c.type);
-        els.qMeta.textContent = mod
-          ? ((c.categoryName || '') + ' · ' + mod)
-          : (c.categoryName || '');
-        els.qValue.textContent = c.value != null ? c.value : '';
-        els.qText.textContent = c.question || '';
-        if (state.answerRevealed && c.answer) {
-          els.qAnswer.textContent = 'Ответ: ' + c.answer;
-          els.qAnswer.classList.remove('hidden');
-        } else {
-          els.qAnswer.classList.add('hidden');
-        }
-        if (state.buzzWinnerName) {
-          els.qWinner.textContent = state.buzzWinnerName;
-          els.qWinner.classList.remove('hidden');
-        } else {
-          els.qWinner.classList.add('hidden');
-        }
-      } else if (showFinal) {
-        els.overlay.classList.remove('hidden');
-        els.qMeta.textContent = state.final.category || 'Финал';
-        els.qValue.textContent = '';
-        els.qText.textContent = state.final.question || '…';
-        els.qAnswer.classList.add('hidden');
-        els.qWinner.classList.add('hidden');
-      } else {
-        els.overlay.classList.add('hidden');
+        socket.on('disconnect', function () {
+          joined = false;
+          setStatus('переподключение…');
+        });
+
+        socket.on('connect_error', function () {
+          setStatus('ошибка сети, ждём…');
+        });
+
+        socket.on('state', function (s) {
+          state = s;
+          if (joined) render();
+        });
+
+        socket.on('players:update', function (players) {
+          if (state) {
+            state.players = players;
+            renderPlayers();
+          }
+        });
       }
-    }
 
-    function typeLabel(t) {
-      if (t === 'cat') return 'Мешок';
-      if (t === 'auction') return 'Торг';
-      if (t === 'double') return 'Риск ×2';
-      return '';
-    }
+      // Сначала будим сервер простым запросом, потом сокет
+      setStatus('ожидание сервера…');
+      var tries = 0;
+      function wake() {
+        tries += 1;
+        var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, 60000);
+        var opts = { cache: 'no-store' };
+        if (ctrl) opts.signal = ctrl.signal;
+        fetch('/api/health', opts)
+          .then(function () {
+            clearTimeout(timer);
+            start();
+          })
+          .catch(function () {
+            clearTimeout(timer);
+            setStatus('сервер спит, попытка ' + tries + '…');
+            if (tries < 8) setTimeout(wake, 4000);
+            else setStatus('не открылось — откройте сайт на ноутбуке, потом обновите ТВ');
+          });
+      }
+      wake();
+
+      function render() {
+        if (!state) return;
+        els.gameTitle.textContent = state.title || 'Новогодний Свояк';
+        els.roundName.textContent = state.roundName || '';
+        els.phaseBadge.textContent = phaseLabel(state.phase);
+        els.phaseBadge.className = 'phase-badge' + (state.buzzerOpen ? ' warn' : state.phase === 'playing' ? ' active' : '');
+        els.roomCode.textContent = state.code || code;
+        els.lobbyCode.textContent = state.code || code;
+        renderPlayers();
+
+        var isLobby = state.phase === 'lobby';
+        var isFinished = state.phase === 'finished';
+        var showBoard = !isLobby && !isFinished;
+
+        els.lobbyView.classList.toggle('hidden', !isLobby);
+        els.boardView.classList.toggle('hidden', !showBoard);
+        els.finishedView.classList.toggle('hidden', !isFinished);
+
+        if (showBoard) renderBoard();
+        if (isFinished) renderFinished();
+        renderOverlay();
+
+        if (els.overlay && !els.overlay.classList.contains('hidden')) {
+          els.boardView.classList.add('hidden');
+          els.lobbyView.classList.add('hidden');
+          els.finishedView.classList.add('hidden');
+        }
+      }
+
+      function renderPlayers() {
+        els.playersRow.innerHTML = '';
+        (state.players || []).forEach(function (p) {
+          var chip = el('div', {
+            class: 'player-chip' + (p.id === state.chooserId ? ' chooser' : '') + (!p.online ? ' offline' : '')
+          }, [
+            el('span', { class: 'name', text: p.name }),
+            el('span', { class: 'score', text: formatScore(p.score) })
+          ]);
+          els.playersRow.appendChild(chip);
+        });
+      }
+
+      function renderBoard() {
+        var board = state.board || [];
+        var cols = Math.max(board.length, 1);
+        els.boardHeader.style.gridTemplateColumns = 'repeat(' + cols + ', 1fr)';
+        els.boardBody.style.gridTemplateColumns = 'repeat(' + cols + ', 1fr)';
+        els.boardHeader.innerHTML = '';
+        els.boardBody.innerHTML = '';
+        board.forEach(function (cat) {
+          els.boardHeader.appendChild(el('div', { class: 'board-cat', text: cat.name }));
+        });
+        for (var r = 0; r < 5; r++) {
+          board.forEach(function (cat) {
+            var qq = cat.questions[r];
+            if (!qq) {
+              els.boardBody.appendChild(el('div', { class: 'board-cell played', text: '—' }));
+              return;
+            }
+            var cls = ['board-cell'];
+            if (qq.played) cls.push('played');
+            els.boardBody.appendChild(el('div', {
+              class: cls.join(' '),
+              text: qq.played ? '' : String(qq.value)
+            }));
+          });
+        }
+      }
+
+      function renderFinished() {
+        var w = state.announcedWinner || (state.ranking && state.ranking[0] && state.ranking[0].name) || '—';
+        document.getElementById('winnerNameBig').textContent = w;
+        els.rankList.innerHTML = '';
+        (state.ranking || state.players || []).forEach(function (p, i) {
+          els.rankList.appendChild(el('li', {}, [
+            el('span', { text: (i + 1) + '. ' + p.name }),
+            el('span', { class: 'gold', text: formatScore(p.score) })
+          ]));
+        });
+      }
+
+      function typeLabel(t) {
+        if (t === 'cat') return 'Мешок';
+        if (t === 'auction') return 'Торг';
+        if (t === 'double') return 'Риск ×2';
+        return '';
+      }
+
+      function renderOverlay() {
+        var c = state.current;
+        var showSpecial = c && state.phase === 'special';
+        var show = c && ['question', 'buzzer', 'answering', 'revealed'].indexOf(state.phase) >= 0;
+        var showFinal = state.final && ['final_question', 'final_answers'].indexOf(state.phase) >= 0;
+
+        if (showSpecial) {
+          els.overlay.classList.remove('hidden');
+          var mod = c.modifier || typeLabel(c.type) || 'Сюрприз';
+          els.qMeta.textContent = c.categoryName || '';
+          els.qValue.textContent = c.value != null ? c.value : '';
+          els.qText.innerHTML = '<div class="modifier-splash">' + mod + '</div>';
+          els.qAnswer.classList.add('hidden');
+          els.qWinner.classList.add('hidden');
+        } else if (show) {
+          els.overlay.classList.remove('hidden');
+          var mod2 = c.modifier || typeLabel(c.type);
+          els.qMeta.textContent = mod2 ? ((c.categoryName || '') + ' · ' + mod2) : (c.categoryName || '');
+          els.qValue.textContent = c.value != null ? c.value : '';
+          els.qText.textContent = c.question || '';
+          if (state.answerRevealed && c.answer) {
+            els.qAnswer.textContent = 'Ответ: ' + c.answer;
+            els.qAnswer.classList.remove('hidden');
+          } else {
+            els.qAnswer.classList.add('hidden');
+          }
+          if (state.buzzWinnerName) {
+            els.qWinner.textContent = state.buzzWinnerName;
+            els.qWinner.classList.remove('hidden');
+          } else {
+            els.qWinner.classList.add('hidden');
+          }
+        } else if (showFinal) {
+          els.overlay.classList.remove('hidden');
+          els.qMeta.textContent = state.final.category || 'Финал';
+          els.qValue.textContent = '';
+          els.qText.textContent = state.final.question || '…';
+          els.qAnswer.classList.add('hidden');
+          els.qWinner.classList.add('hidden');
+        } else {
+          els.overlay.classList.add('hidden');
+        }
+      }
+    })();
   </script>
 </body>
 </html>
