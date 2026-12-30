@@ -140,7 +140,18 @@ class Room {
   }
 
   loadPack(pack) {
-    if (!pack || !pack.rounds || !Array.isArray(pack.rounds)) return { ok: false, error: 'Некорректный пакет' };
+    if (!pack || !Array.isArray(pack.rounds) || pack.rounds.length < 1) return { ok: false, error: 'В пакете должен быть хотя бы один раунд' };
+    for (const [ri, round] of pack.rounds.entries()) {
+      if (!round || !Array.isArray(round.categories) || round.categories.length < 1) return { ok: false, error: 'В раунде ' + (ri + 1) + ' нет категорий' };
+      for (const [ci, cat] of round.categories.entries()) {
+        if (!cat || typeof cat.name !== 'string' || !cat.name.trim() || !Array.isArray(cat.questions) || cat.questions.length !== 5) return { ok: false, error: 'В каждой категории должно быть имя и ровно 5 вопросов (раунд ' + (ri + 1) + ', категория ' + (ci + 1) + ')' };
+        for (const [qi, q] of cat.questions.entries()) {
+          if (!q || typeof q.text !== 'string' || !q.text.trim() || typeof q.answer !== 'string' || !q.answer.trim() || !Number.isFinite(Number(q.value)) || Number(q.value) <= 0) return { ok: false, error: 'Проверьте текст, ответ и стоимость вопроса ' + (qi + 1) };
+          if (!['normal', 'cat', 'auction', 'double'].includes(q.type || 'normal')) return { ok: false, error: 'Неизвестный тип вопроса: ' + q.type };
+        }
+      }
+    }
+    if (!pack.final || typeof pack.final.question !== 'string' || !pack.final.question.trim() || typeof pack.final.answer !== 'string' || !pack.final.answer.trim()) return { ok: false, error: 'В пакете должен быть финальный вопрос с ответом' };
     this.pack = pack;
     this.roundIndex = 0;
     this.current = null;
@@ -181,7 +192,7 @@ class Room {
   }
 
   openBuzzer() {
-    if (!this.current) return { ok: false, error: 'Нет открытого вопроса' };
+    if (!this.current || !['question', 'special'].includes(this.phase)) return { ok: false, error: 'Сейчас нельзя открыть кнопку' };
     this.current.questionRevealed = true;
     if (this.phase === 'special') this.phase = 'question';
     if (this.current.type === 'cat' && !this.current.catPassedTo) return { ok: false, error: 'Сначала передайте «Мешок»' };
@@ -329,6 +340,7 @@ class Room {
   setFinalAnswer(playerId, answer) {
     if (this.phase !== 'final_answers' && this.phase !== 'final_question') return { ok: false, error: 'Сейчас нельзя' };
     if (!this.players.has(playerId)) return { ok: false, error: 'Игрок не найден' };
+    if (this.finalJudged.has(playerId)) return { ok: false, error: 'Ответ уже оценён' };
     const text = String(answer || '').trim().slice(0, 200);
     if (!text) return { ok: false, error: 'Введите ответ' };
     this.finalAnswers.set(playerId, text);
