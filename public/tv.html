@@ -59,23 +59,6 @@
   </style>
 </head>
 <body>
-  <div class="snow" id="snow" aria-hidden="true"></div>
-  <script>
-    (function(){
-      const s = document.getElementById('snow');
-      if (!s) return;
-      for (let i = 0; i < 36; i++) {
-        const e = document.createElement('i');
-        e.textContent = '❄';
-        e.style.left = Math.random() * 100 + '%';
-        e.style.fontSize = (8 + Math.random() * 14) + 'px';
-        e.style.animationDuration = (8 + Math.random() * 14) + 's';
-        e.style.animationDelay = (-Math.random() * 12) + 's';
-        e.style.opacity = 0.3 + Math.random() * 0.5;
-        s.appendChild(e);
-      }
-    })();
-  </script>
   <header>
     <div class="title-block">
       <h1 id="gameTitle">Новогодний Свояк</h1>
@@ -94,7 +77,7 @@
         <div class="dim" style="margin-bottom:8px">Код комнаты</div>
         <div class="code-big" id="lobbyCode">·····</div>
       </div>
-      <div class="qr-box"><img id="qrImg" alt="QR" /></div>
+      <div class="qr-box"><img id="qrImg" alt="QR" width="240" height="240" /></div>
       <p class="lobby-hint">Отсканируйте QR-код телефоном или введите код на странице гостя</p>
     </div>
 
@@ -183,6 +166,19 @@
       });
     }
 
+    function loadQr() {
+      if (!code || !els.qrImg) return;
+      const url = window.location.origin + '/guest.html?code=' + encodeURIComponent(code);
+      els.qrImg.src = 'https://api.qrserver.com/v1/create-qr-code/?size=280x280&margin=8&data=' + encodeURIComponent(url);
+      els.qrImg.onerror = function () {
+        this.onerror = null;
+        this.src = 'https://quickchart.io/qr?size=280&text=' + encodeURIComponent(url);
+      };
+      fetch('/api/rooms/' + code + '/qr').then(r => r.json()).then(data => {
+        if (data.qr) els.qrImg.src = data.qr;
+      }).catch(function () {});
+    }
+
     async function connectAndJoin() {
       if (!code) {
         showBoot('Укажите код комнаты в ссылке:<br>?code=XXXXX');
@@ -214,24 +210,24 @@
       socket.on('connect', async () => {
         showBoot('Вход в комнату…');
         const res = await doJoin();
-        if (res?.ok) {
+        if (res && res.ok) {
           joined = true;
           state = res.state;
           hideBoot();
           render();
           loadQr();
         } else {
-          showBoot((res?.error || 'Ошибка входа') + '<br>Повтор…');
+          showBoot(((res && res.error) || 'Ошибка входа') + '<br>Повтор…');
           setTimeout(async () => {
             const res2 = await doJoin();
-            if (res2?.ok) {
+            if (res2 && res2.ok) {
               joined = true;
               state = res2.state;
               hideBoot();
               render();
               loadQr();
             } else {
-              showBoot((res2?.error || 'Не вошли') + '<br>Обновите страницу через 10 сек');\n            }
+              showBoot(((res2 && res2.error) || 'Не вошли') + '<br>Обновите страницу через 10 сек');\n            }
           }, 2000);
         }
       });
@@ -258,15 +254,12 @@
       });
     }
 
-    connectAndJoin();
-
-    async function loadQr() {
-      try {
-        const res = await fetch('/api/rooms/' + code + '/qr');
-        const data = await res.json();
-        if (data.qr) els.qrImg.src = data.qr;
-      } catch (_) {}
+    if (code) {
+      if (els.roomCode) els.roomCode.textContent = code;
+      if (els.lobbyCode) els.lobbyCode.textContent = code;
+      loadQr();
     }
+    connectAndJoin();
 
     function render() {
       if (!state) return;
@@ -377,7 +370,7 @@
         els.overlay.classList.remove('hidden');
         const mod = c.modifier || typeLabel(c.type);
         els.qMeta.textContent = mod
-          ? (c.categoryName || '') + ' · ' + mod
+          ? ((c.categoryName || '') + ' · ' + mod)
           : (c.categoryName || '');
         els.qValue.textContent = c.value != null ? c.value : '';
         els.qText.textContent = c.question || '';
