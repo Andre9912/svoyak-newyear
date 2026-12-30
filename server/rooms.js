@@ -103,7 +103,7 @@ class Room {
 
   setScore(id, score) {
     const p = this.players.get(id);
-    if (!p) return { ok: false, error: 'Игрок не найден' };
+    if (!p) return { ok: false, error: 'Некорректный счёт' };
     const s = Number(score);
     if (!Number.isFinite(s)) return { ok: false, error: 'Некорректный счёт' };
     p.score = Math.round(s);
@@ -157,24 +157,35 @@ class Room {
     const type = q.type || 'normal';
     this.current = {
       catIdx, qIdx, categoryName: cat.name, question: q.text, answer: q.answer,
-      value: q.value, type, specialMeta: q.specialMeta || null, modifierRevealed: true
+      value: q.value, type, specialMeta: q.specialMeta || null,
+      modifierRevealed: true, questionRevealed: false
     };
     this.buzzWinnerId = null;
     this.excludedFromBuzz.clear();
     this.answerRevealed = false;
+    this.current.questionRevealed = (type === 'normal' || type === 'double');
     if (type === 'normal' || type === 'double') {
       this.phase = 'buzzer';
       this.buzzerOpen = true;
     } else {
-      this.phase = 'question';
+      this.phase = 'special';
       this.buzzerOpen = false;
     }
     this.log('select_question', { catIdx, qIdx, type });
     return { ok: true };
   }
 
+  revealQuestion() {
+    if (!this.current) return { ok: false, error: 'Нет вопроса' };
+    this.current.questionRevealed = true;
+    if (this.phase === 'special') this.phase = 'question';
+    return { ok: true };
+  }
+
   openBuzzer() {
     if (!this.current) return { ok: false, error: 'Нет открытого вопроса' };
+    this.current.questionRevealed = true;
+    if (this.phase === 'special') this.phase = 'question';
     if (this.current.type === 'cat' && !this.current.catPassedTo) return { ok: false, error: 'Сначала передайте «Мешок»' };
     if (this.current.type === 'auction' && !this.current.auctionWinnerId) return { ok: false, error: 'Сначала определите победителя торга' };
     this.phase = 'buzzer';
@@ -214,6 +225,7 @@ class Room {
     if (!this.current) return { ok: false, error: 'Нет вопроса' };
     if (this.buzzWinnerId) this.excludedFromBuzz.add(this.buzzWinnerId);
     this.buzzWinnerId = null;
+    if (this.current) this.current.questionRevealed = true;
     this.buzzerOpen = true;
     this.phase = 'buzzer';
     this.answerRevealed = false;
@@ -241,8 +253,9 @@ class Room {
       player.score -= value;
       this.excludedFromBuzz.add(this.buzzWinnerId);
       this.buzzWinnerId = null;
-      this.phase = 'question';
-      this.buzzerOpen = false;
+      this.phase = 'buzzer';
+      this.buzzerOpen = true;
+      this.answerRevealed = false;
       return { ok: true, correct: false, value, newScore: player.score };
     }
   }
@@ -317,9 +330,7 @@ class Room {
   showFinalQuestion() { this.phase = 'final_answers'; }
 
   setFinalAnswer(playerId, answer) {
-    if (this.phase !== 'final_answers' && this.phase !== 'final_question') {
-      return { ok: false, error: 'Сейчас нельзя' };
-    }
+    if (this.phase !== 'final_answers' && this.phase !== 'final_question') return { ok: false, error: 'Сейчас нельзя' };
     if (!this.players.has(playerId)) return { ok: false, error: 'Игрок не найден' };
     const text = String(answer || '').trim().slice(0, 200);
     if (!text) return { ok: false, error: 'Введите ответ' };
@@ -337,18 +348,15 @@ class Room {
     return { ok: true };
   }
 
-  finishFinal(winnerName) {
-    return this.finishGame(winnerName);
-  }
+  finishFinal(winnerName) { return this.finishGame(winnerName); }
 
   finishGame(winnerName) {
     this.phase = 'finished';
     this.buzzerOpen = false;
     this.current = null;
     const name = (winnerName && String(winnerName).trim()) || null;
-    if (name) {
-      this.winnerName = name.slice(0, 48);
-    } else {
+    if (name) this.winnerName = name.slice(0, 48);
+    else {
       const ranked = this.getPlayersPublic().sort((a, b) => b.score - a.score);
       this.winnerName = ranked[0]?.name || '—';
     }
@@ -380,10 +388,11 @@ class Room {
     if (this.current) {
       currentPublic = {
         categoryName: this.current.categoryName,
-        question: ['question', 'buzzer', 'answering', 'revealed'].includes(this.phase) ? this.current.question : null,
+        question: (this.current.questionRevealed && ['special','question','buzzer','answering','revealed'].includes(this.phase)) ? this.current.question : null,
         value: this.current.type === 'auction' && this.current.auctionStake != null ? this.current.auctionStake : this.current.value,
-        type: this.current.modifierRevealed ? this.current.type : 'normal',
-        modifier: this.current.modifierRevealed ? this.modifierLabel(this.current.type) : null,
+        type: this.current.type || 'normal',
+        modifier: this.modifierLabel(this.current.type),
+        questionRevealed: !!this.current.questionRevealed,
         answer: this.answerRevealed ? this.current.answer : null,
         catPassedTo: this.current.catPassedTo || null,
         auctionWinnerId: this.current.auctionWinnerId || null
