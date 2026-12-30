@@ -56,6 +56,7 @@ test('starting a fresh game resets played tiles', () => {
   room.endQuestion();
   room.startGame();
   assert.equal(room.pack.rounds[0].categories[0].questions[0].played, false);
+  assert.equal(player.score, 0);
 });
 
 test('final answer can be judged only once per player', () => {
