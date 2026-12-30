@@ -126,8 +126,10 @@
         return;
       }
 
-      els.tvLink.href = '/tv.html?code=' + code;
-      els.guestLink.href = '/guest.html?code=' + code;
+      els.tvLink.href = new URL('/tv.html?code=' + encodeURIComponent(code), location.href).href;
+      els.guestLink.href = new URL('/guest.html?code=' + encodeURIComponent(code), location.href).href;
+      els.tvLink.textContent = 'ТВ-экран ↗';
+      els.guestLink.textContent = 'Страница игрока ↗';
       els.code.textContent = code;
       setGuestQr(window.location.origin + '/guest.html?code=' + code);
 
@@ -160,7 +162,7 @@
     }
 
     function setGuestQr(url) {
-      if (els.guestUrlText) els.guestUrlText.textContent = url;
+      if (els.guestUrlText) els.guestUrlText.textContent = 'Ссылка для игроков: ' + url;
       if (els.guestLink) els.guestLink.href = url;
       if (els.qrImg) {
         els.qrImg.src = 'https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=' + encodeURIComponent(url);
@@ -171,11 +173,14 @@
       const fallback = window.location.origin + '/guest.html?code=' + code;
       setGuestQr(fallback);
       try {
-        const res = await fetch('/api/rooms/' + code + '/qr');
+        const res = await fetch('/api/rooms/' + encodeURIComponent(code) + '/qr');
         const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'QR API недоступен');
         if (data.qr) els.qrImg.src = data.qr;
         if (data.url) setGuestQr(data.url);
-      } catch (_) {}
+      } catch (e) {
+        if (els.guestUrlText) els.guestUrlText.textContent += ' · QR-сервер временно недоступен, используйте ссылку или код.';
+      }
     }
 
     $('#btnStart').onclick = () => emit('host:start');
