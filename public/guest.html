@@ -18,6 +18,7 @@
     .play-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:12px;padding:14px 16px;border:1px solid var(--border);border-radius:16px;background:#102239e8}
     .play-header .name{font-weight:850;font-size:18px}.play-header .score{color:var(--gold);font-weight:900;font-size:24px}
     .status{text-align:center;color:var(--text-dim);font-size:14px;margin-bottom:12px;min-height:1.4em;font-weight:700}
+    .connection{font-size:12px;text-align:center;margin-bottom:8px;color:#75dba6;font-weight:800}.connection.off{color:#ff9b9b}
     .buzz-wrap{flex:1;display:flex;align-items:center;justify-content:center;width:100%}
     .buzz-btn{width:min(78vw,320px);height:min(78vw,320px);border-radius:50%;border:5px solid var(--gold);background:radial-gradient(circle at 35% 25%,#318bc2,#124a79 60%,#0b2440);color:#fff8e9;font-size:clamp(34px,10vw,50px);font-weight:950;letter-spacing:.04em;cursor:pointer;box-shadow:0 0 0 12px #f3c96b0d,0 16px 50px #0008,inset 0 3px 0 #ffffff22;-webkit-tap-highlight-color:transparent;touch-action:manipulation;transition:transform .12s,filter .12s}
     .buzz-btn:disabled{opacity:.42;cursor:not-allowed;border-color:#53677d;filter:grayscale(.45)}.buzz-btn:not(:disabled):active{transform:scale(.96)}
@@ -27,259 +28,34 @@
   </style>
 </head>
 <body>
-  <div id="joinScreen" class="join-screen">
-    <h1>Свояк</h1>
-    <p class="dim" id="joinCode">—</p>
-    <label for="nameInput">Ваше имя</label>
-    <input id="nameInput" maxlength="24" placeholder="Как вас зовут?" autocomplete="nickname" />
-    <button class="btn btn-primary" id="btnJoin">Войти</button>
-    <div class="error" id="joinError"></div>
-  </div>
-
-  <div id="playScreen" class="play-screen hidden">
-    <div class="play-header">
-      <div>
-        <div class="name" id="myName">—</div>
-        <div class="dim" style="font-size:13px" id="phaseText">—</div>
-      </div>
-      <div class="score" id="myScore">0</div>
-    </div>
-    <div class="status" id="statusText">Ждите</div>
-    <div class="buzz-wrap">
-      <button class="buzz-btn" id="buzzBtn" disabled>ЖМИ!</button>
-    </div>
-    <div class="final-box hidden" id="finalBox">
-      <div class="dim" style="margin-bottom:4px">Ставка (макс. <span id="maxBet">0</span>)</div>
-      <input type="number" id="betInput" min="0" value="0" />
-      <button class="btn btn-gold" id="btnBet">Поставить</button>
-      <textarea id="answerInput" rows="2" placeholder="Ваш ответ" style="display:none"></textarea>
-      <button class="btn btn-primary hidden" id="btnAnswer">Отправить ответ</button>
-    </div>
-  </div>
-
-  <script src="/socket.io/socket.io.js"></script>
-  <script src="/js/client.js"></script>
+  <div id="joinScreen" class="join-screen"><h1>Свояк</h1><p class="dim" id="joinCode">—</p><label for="nameInput">Ваше имя</label><input id="nameInput" maxlength="24" placeholder="Как вас зовут?" autocomplete="nickname" /><button class="btn btn-primary" id="btnJoin">Войти</button><div class="error" id="joinError"></div></div>
+  <div id="playScreen" class="play-screen hidden"><div class="play-header"><div><div class="name" id="myName">—</div><div class="dim" style="font-size:13px" id="phaseText">—</div></div><div class="score" id="myScore">0</div></div><div class="connection" id="connectionText">Подключаемся…</div><div class="status" id="statusText">Ждите</div><div class="buzz-wrap"><button class="buzz-btn" id="buzzBtn" disabled>ЖМИ!</button></div><div class="final-box hidden" id="finalBox"><div class="dim" style="margin-bottom:4px">Ставка (макс. <span id="maxBet">0</span>)</div><input type="number" id="betInput" min="0" value="0" /><button class="btn btn-gold" id="btnBet">Поставить</button><textarea id="answerInput" rows="2" placeholder="Ваш ответ" style="display:none"></textarea><button class="btn btn-primary hidden" id="btnAnswer">Отправить ответ</button></div></div>
+  <script src="/socket.io/socket.io.js"></script><script src="/js/client.js"></script>
   <script>
-    const q = getQuery();
-    const code = (q.code || '').toUpperCase();
-    const SESSION_KEY = 'svoyak_guest_' + code;
-    let me = null;
-    let state = null;
-    let myBetDone = false;
-    let myAnswerDone = false;
-    const socket = connectSocket();
-
-    const joinScreen = $('#joinScreen');
-    const playScreen = $('#playScreen');
-    const joinCode = $('#joinCode');
-    const nameInput = $('#nameInput');
-    const btnJoin = $('#btnJoin');
-    const joinError = $('#joinError');
-    const myName = $('#myName');
-    const myScore = $('#myScore');
-    const phaseText = $('#phaseText');
-    const statusText = $('#statusText');
-    const buzzBtn = $('#buzzBtn');
-    const finalBox = $('#finalBox');
-    const betInput = $('#betInput');
-    const btnBet = $('#btnBet');
-    const maxBet = $('#maxBet');
-    const answerInput = $('#answerInput');
-    const btnAnswer = $('#btnAnswer');
-
-    joinCode.textContent = code ? `Код: ${code}` : 'Нет кода комнаты';
-
-    const saved = loadSession(SESSION_KEY);
-    if (saved?.playerId && saved?.sessionToken && code) {
-      socket.emit('join', {
-        code, role: 'guest',
-        playerId: saved.playerId,
-        sessionToken: saved.sessionToken
-      }, (res) => {
-        if (res?.ok) {
-          me = res.player;
-          state = res.state;
-          enterPlay();
-        }
-      });
+    const q=getQuery(),code=(q.code||'').toUpperCase(),SESSION_KEY='svoyak_guest_'+code;
+    let me=null,state=null,myBetDone=false,myAnswerDone=false,joined=false;
+    const socket=connectSocket(),joinScreen=$('#joinScreen'),playScreen=$('#playScreen'),joinCode=$('#joinCode'),nameInput=$('#nameInput'),btnJoin=$('#btnJoin'),joinError=$('#joinError'),myName=$('#myName'),myScore=$('#myScore'),phaseText=$('#phaseText'),statusText=$('#statusText'),connectionText=$('#connectionText'),buzzBtn=$('#buzzBtn'),finalBox=$('#finalBox'),betInput=$('#betInput'),btnBet=$('#btnBet'),maxBet=$('#maxBet'),answerInput=$('#answerInput'),btnAnswer=$('#btnAnswer');
+    joinCode.textContent=code?'Код: '+code:'Нет кода комнаты';
+    const saved=loadSession(SESSION_KEY);
+    if(saved?.playerId&&saved?.sessionToken&&code){me={id:saved.playerId,sessionToken:saved.sessionToken,name:saved.name||'Игрок'};joinScreen.classList.add('hidden');playScreen.classList.remove('hidden');myName.textContent=me.name;connectionText.textContent='Подключаемся к игре…';}
+    function joinSaved(){if(!me||!code||!socket.connected)return;socket.emit('join',{code,role:'guest',playerId:me.id,sessionToken:me.sessionToken},res=>{if(res?.ok){joined=true;state=res.state;me=res.player;saveSession(SESSION_KEY,{playerId:me.id,sessionToken:me.sessionToken,name:me.name});connectionText.textContent='На связи';connectionText.classList.remove('off');enterPlay();render();}else if(res?.error==='Комната не найдена'){connectionText.textContent='Комната завершена или недоступна';connectionText.classList.add('off');}});}
+    socket.on('connect',()=>{connectionText.textContent='Подключаемся…';connectionText.classList.remove('off');if(me)joinSaved();});
+    socket.on('disconnect',()=>{joined=false;connectionText.textContent='Связь потеряна. Переподключаемся автоматически…';connectionText.classList.add('off');buzzBtn.disabled=true;});
+    socket.on('connect_error',()=>{connectionText.textContent='Проблема со связью. Пробуем снова…';connectionText.classList.add('off');});
+    socket.on('state',s=>{state=s;if(me&&state.players){const p=state.players.find(x=>x.id===me.id);if(p){me.score=p.score;myScore.textContent=formatScore(p.score);}}if(state.phase==='final_bets')myAnswerDone=false;if(state.phase==='playing'||state.phase==='lobby'){myBetDone=false;myAnswerDone=false;}render();});
+    btnJoin.onclick=()=>{const name=(nameInput.value||'').trim();if(!name){joinError.textContent='Введите имя';return;}if(!code){joinError.textContent='Нет кода комнаты';return;}btnJoin.disabled=true;socket.emit('join',{code,role:'guest',name},res=>{btnJoin.disabled=false;if(!res?.ok){joinError.textContent=res?.error||'Ошибка';return;}me=res.player;state=res.state;saveSession(SESSION_KEY,{playerId:me.id,sessionToken:me.sessionToken,name:me.name});joined=true;enterPlay();render();});};
+    nameInput.addEventListener('keydown',e=>{if(e.key==='Enter')btnJoin.click();});
+    function enterPlay(){joinScreen.classList.add('hidden');playScreen.classList.remove('hidden');myName.textContent=me.name;render();}
+    buzzBtn.addEventListener('click',()=>{if(buzzBtn.disabled||!socket.connected||!joined)return;vibrate(50);buzzBtn.disabled=true;socket.emit('guest:buzz',{},res=>{if(res?.ok){buzzBtn.classList.add('won');buzzBtn.textContent='ТЫ!';statusText.textContent='Ты первый! Отвечай.';vibrate([40,30,40]);}else if(res?.status==='taken'){buzzBtn.classList.add('taken');buzzBtn.textContent='ЗАНЯТО';statusText.textContent='Опоздал';}else if(res?.status==='excluded')statusText.textContent='Вы уже отвечали на этот вопрос';else{statusText.textContent=res?.error||'Нельзя';render();}});});
+    btnBet.onclick=()=>{const amount=Number(betInput.value);btnBet.disabled=true;socket.emit('guest:finalBet',{amount},res=>{if(!res?.ok){btnBet.disabled=false;statusText.textContent=res?.error||'Ошибка ставки';return;}myBetDone=true;betInput.disabled=true;btnBet.textContent='Ставка принята';statusText.textContent='Ставка: '+(res.amount??amount);});};
+    btnAnswer.onclick=()=>{const answer=(answerInput.value||'').trim();if(!answer)return;btnAnswer.disabled=true;socket.emit('guest:finalAnswer',{answer},res=>{if(!res?.ok){btnAnswer.disabled=false;statusText.textContent=res?.error||'Ошибка';return;}myAnswerDone=true;answerInput.disabled=true;btnAnswer.textContent='Ответ отправлен';statusText.textContent='Ответ принят';});};
+    function render(){if(!state||!me)return;phaseText.textContent=phaseLabel(state.phase);myScore.textContent=formatScore(me.score);const isBuzz=!!state.buzzerOpen&&!state.buzzWinnerId,iAmWinner=state.buzzWinnerId===me.id,someoneElse=state.buzzWinnerId&&state.buzzWinnerId!==me.id;buzzBtn.classList.remove('won','taken');buzzBtn.disabled=true;
+      if(state.phase==='final_bets'){finalBox.classList.remove('hidden');buzzBtn.style.display='none';maxBet.textContent=Math.max(0,me.score);betInput.max=Math.max(0,me.score);betInput.min=0;answerInput.style.display='none';btnAnswer.classList.add('hidden');btnBet.classList.remove('hidden');betInput.style.display='block';if(!myBetDone){betInput.disabled=false;btnBet.disabled=false;btnBet.textContent='Поставить';statusText.textContent='Сделайте ставку (можно 0)';}}
+      else if(state.phase==='final_answers'||state.phase==='final_question'){finalBox.classList.remove('hidden');buzzBtn.style.display='none';answerInput.style.display='block';btnAnswer.classList.remove('hidden');betInput.style.display='none';btnBet.classList.add('hidden');if(!myAnswerDone){answerInput.disabled=false;btnAnswer.disabled=false;btnAnswer.textContent='Отправить ответ';statusText.textContent=state.final?.question?'Введите ответ':'Ждите вопрос';}}
+      else if(state.phase==='finished'){finalBox.classList.add('hidden');buzzBtn.style.display='none';statusText.textContent='Игра окончена!';}
+      else{finalBox.classList.add('hidden');buzzBtn.style.display='';if(iAmWinner){buzzBtn.disabled=true;buzzBtn.classList.add('won');buzzBtn.textContent='ТЫ!';statusText.textContent='Ты первый! Отвечай.';}else if(someoneElse){buzzBtn.disabled=true;buzzBtn.classList.add('taken');buzzBtn.textContent='ЗАНЯТО';statusText.textContent='Отвечает: '+(state.buzzWinnerName||'…');}else if(isBuzz){buzzBtn.disabled=!socket.connected||!joined;buzzBtn.textContent='ЖМИ!';statusText.textContent=socket.connected&&joined?'Кнопка открыта!':'Возвращаем связь…';}else if(state.phase==='special'){buzzBtn.disabled=true;buzzBtn.textContent='ЖДИ';statusText.textContent=state.current?.modifier?('Сюрприз: '+state.current.modifier):'Сюрприз на экране';}else if(state.phase==='answering'){buzzBtn.disabled=true;buzzBtn.textContent='…';statusText.textContent=state.buzzWinnerName?'Отвечает: '+state.buzzWinnerName:'Ответ…';}else if(state.phase==='question'||state.phase==='revealed'){buzzBtn.disabled=true;buzzBtn.textContent='ЖДИ';statusText.textContent=state.answerRevealed?'Ответ на экране':'Вопрос на экране';}else{buzzBtn.disabled=true;buzzBtn.textContent='ЖДИ';statusText.textContent=state.phase==='lobby'?'Ждём старта':'Выбор вопроса';}}
     }
-
-    btnJoin.onclick = () => {
-      const name = (nameInput.value || '').trim();
-      if (!name) { joinError.textContent = 'Введите имя'; return; }
-      if (!code) { joinError.textContent = 'Нет кода комнаты'; return; }
-      btnJoin.disabled = true;
-      socket.emit('join', { code, role: 'guest', name }, (res) => {
-        btnJoin.disabled = false;
-        if (!res?.ok) {
-          joinError.textContent = res?.error || 'Ошибка';
-          return;
-        }
-        me = res.player;
-        state = res.state;
-        saveSession(SESSION_KEY, { playerId: me.id, sessionToken: me.sessionToken, name: me.name });
-        enterPlay();
-      });
-    };
-
-    nameInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') btnJoin.click(); });
-
-    function enterPlay() {
-      joinScreen.classList.add('hidden');
-      playScreen.classList.remove('hidden');
-      myName.textContent = me.name;
-      render();
-    }
-
-    socket.on('state', (s) => {
-      state = s;
-      if (me && state.players) {
-        const p = state.players.find(x => x.id === me.id);
-        if (p) { me.score = p.score; myScore.textContent = formatScore(p.score); }
-      }
-      if (state.phase === 'final_bets') { myAnswerDone = false; }
-      if (state.phase === 'playing' || state.phase === 'lobby') { myBetDone = false; myAnswerDone = false; }
-      render();
-    });
-
-    buzzBtn.addEventListener('click', () => {
-      if (buzzBtn.disabled) return;
-      vibrate(50);
-      socket.emit('guest:buzz', {}, (res) => {
-        if (res?.ok) {
-          buzzBtn.classList.add('won');
-          buzzBtn.textContent = 'ТЫ!';
-          statusText.textContent = 'Ты первый! Отвечай.';
-          vibrate([40, 30, 40]);
-        } else if (res?.status === 'taken') {
-          buzzBtn.classList.add('taken');
-          buzzBtn.textContent = 'ЗАНЯТО';
-          statusText.textContent = 'Опоздал';
-        } else if (res?.status === 'excluded') {
-          statusText.textContent = 'Вы уже отвечали на этот вопрос';
-        } else {
-          statusText.textContent = res?.error || 'Нельзя';
-        }
-      });
-    });
-
-    btnBet.onclick = () => {
-      const amount = Number(betInput.value);
-      btnBet.disabled = true;
-      socket.emit('guest:finalBet', { amount }, (res) => {
-        if (!res?.ok) {
-          btnBet.disabled = false;
-          statusText.textContent = res?.error || 'Ошибка ставки';
-          return;
-        }
-        myBetDone = true;
-        betInput.disabled = true;
-        btnBet.textContent = 'Ставка принята';
-        statusText.textContent = 'Ставка: ' + (res.amount ?? amount);
-      });
-    };
-
-    btnAnswer.onclick = () => {
-      const answer = (answerInput.value || '').trim();
-      if (!answer) return;
-      btnAnswer.disabled = true;
-      socket.emit('guest:finalAnswer', { answer }, (res) => {
-        if (!res?.ok) {
-          btnAnswer.disabled = false;
-          statusText.textContent = res?.error || 'Ошибка';
-          return;
-        }
-        myAnswerDone = true;
-        answerInput.disabled = true;
-        btnAnswer.textContent = 'Ответ отправлен';
-        statusText.textContent = 'Ответ принят';
-      });
-    };
-
-    function render() {
-      if (!state || !me) return;
-      phaseText.textContent = phaseLabel(state.phase);
-      myScore.textContent = formatScore(me.score);
-
-      // Главное: кнопка жива, если сервер открыл баззер и никто ещё не занял
-      const isBuzz = !!state.buzzerOpen && !state.buzzWinnerId;
-      const iAmWinner = state.buzzWinnerId === me.id;
-      const someoneElse = state.buzzWinnerId && state.buzzWinnerId !== me.id;
-
-      buzzBtn.classList.remove('won', 'taken');
-      buzzBtn.disabled = true;
-
-      if (state.phase === 'final_bets') {
-        finalBox.classList.remove('hidden');
-        buzzBtn.style.display = 'none';
-        maxBet.textContent = Math.max(0, me.score);
-        betInput.max = Math.max(0, me.score);
-        betInput.min = 0;
-        answerInput.style.display = 'none';
-        btnAnswer.classList.add('hidden');
-        btnBet.classList.remove('hidden');
-        betInput.style.display = 'block';
-        if (!myBetDone) {
-          betInput.disabled = false;
-          btnBet.disabled = false;
-          btnBet.textContent = 'Поставить';
-          statusText.textContent = 'Сделайте ставку (можно 0)';
-        }
-      } else if (state.phase === 'final_answers' || state.phase === 'final_question') {
-        finalBox.classList.remove('hidden');
-        buzzBtn.style.display = 'none';
-        answerInput.style.display = 'block';
-        btnAnswer.classList.remove('hidden');
-        betInput.style.display = 'none';
-        btnBet.classList.add('hidden');
-        if (!myAnswerDone) {
-          answerInput.disabled = false;
-          btnAnswer.disabled = false;
-          btnAnswer.textContent = 'Отправить ответ';
-          statusText.textContent = state.final?.question ? 'Введите ответ' : 'Ждите вопрос';
-        }
-      } else if (state.phase === 'finished') {
-        finalBox.classList.add('hidden');
-        buzzBtn.style.display = 'none';
-        statusText.textContent = 'Игра окончена!';
-      } else {
-        finalBox.classList.add('hidden');
-        buzzBtn.style.display = '';
-        if (iAmWinner) {
-          buzzBtn.disabled = true;
-          buzzBtn.classList.add('won');
-          buzzBtn.textContent = 'ТЫ!';
-          statusText.textContent = 'Ты первый! Отвечай.';
-        } else if (someoneElse) {
-          buzzBtn.disabled = true;
-          buzzBtn.classList.add('taken');
-          buzzBtn.textContent = 'ЗАНЯТО';
-          statusText.textContent = `Отвечает: ${state.buzzWinnerName || '…'}`;
-        } else if (isBuzz) {
-          buzzBtn.disabled = false;
-          buzzBtn.textContent = 'ЖМИ!';
-          statusText.textContent = 'Кнопка открыта!';
-        } else if (state.phase === 'special') {
-          buzzBtn.disabled = true;
-          buzzBtn.textContent = 'ЖДИ';
-          statusText.textContent = state.current?.modifier
-            ? ('Сюрприз: ' + state.current.modifier)
-            : 'Сюрприз на экране';
-        } else if (state.phase === 'answering') {
-          buzzBtn.disabled = true;
-          buzzBtn.textContent = '…';
-          statusText.textContent = state.buzzWinnerName ? `Отвечает: ${state.buzzWinnerName}` : 'Ответ…';
-        } else if (state.phase === 'question' || state.phase === 'revealed') {
-          buzzBtn.disabled = true;
-          buzzBtn.textContent = 'ЖДИ';
-          statusText.textContent = state.answerRevealed ? 'Ответ на экране' : 'Вопрос на экране';
-        } else {
-          buzzBtn.disabled = true;
-          buzzBtn.textContent = 'ЖДИ';
-          statusText.textContent = state.phase === 'lobby' ? 'Ждём старта' : 'Выбор вопроса';
-        }
-      }
-    }
+    if(me&&socket.connected)joinSaved();
   </script>
 </body>
 </html>
