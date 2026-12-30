@@ -109,27 +109,44 @@
     const btnFinishGame = document.getElementById('btnFinishGame');
 
     async function init() {
-      if (!code || !token) {
-        const res = await fetch('/api/rooms', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
-        const data = await res.json();
-        code = data.roomCode;
-        token = data.hostToken;
-        history.replaceState(null, '', `/host.html?code=${code}&token=${token}`);
-      }
-      els.tvLink.href = `/tv.html?code=${code}`;
-      els.guestLink.href = `/guest.html?code=${code}`;
-      els.code.textContent = code;
-
-      socket.emit('join', { code, role: 'host', token }, (res) => {
-        if (!res?.ok) {
-          document.body.innerHTML = `<p style="padding:40px">${res?.error || 'Ошибка доступа'}</p>`;
-          return;
+      try {
+        if (!code || !token) {
+          const res = await fetch('/api/rooms', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+          const data = await res.json();
+          if (!res.ok || !data.roomCode) {
+            document.body.innerHTML = '<p style="padding:40px">Не удалось создать комнату. Обновите страницу.</p>';
+            return;
+          }
+          code = data.roomCode;
+          token = data.hostToken;
+          history.replaceState(null, '', '/host.html?code=' + code + '&token=' + token);
         }
-        full = res.state;
-        state = res.state;
-        render();
-        loadQr();
-      });
+      } catch (e) {
+        document.body.innerHTML = '<p style="padding:40px">Нет связи с сервером. Обновите страницу.</p>';
+        return;
+      }
+
+      els.tvLink.href = '/tv.html?code=' + code;
+      els.guestLink.href = '/guest.html?code=' + code;
+      els.code.textContent = code;
+      setGuestQr(window.location.origin + '/guest.html?code=' + code);
+
+      function tryJoin() {
+        socket.emit('join', { code, role: 'host', token }, (res) => {
+          if (!res?.ok) {
+            document.body.innerHTML = '<p style="padding:40px">' + (res?.error || 'Ошибка доступа') +
+              '<br><br>После деплоя создайте комнату заново с главной страницы.</p>';
+            return;
+          }
+          full = res.state;
+          state = res.state;
+          render();
+          loadQr();
+        });
+      }
+
+      if (socket.connected) tryJoin();
+      else socket.on('connect', tryJoin);
     }
 
     socket.on('state', (s) => { state = { ...state, ...s }; render(); });
@@ -142,12 +159,22 @@
       return new Promise((resolve) => socket.emit(event, payload, (res) => resolve(res || { ok: false })));
     }
 
+    function setGuestQr(url) {
+      if (els.guestUrlText) els.guestUrlText.textContent = url;
+      if (els.guestLink) els.guestLink.href = url;
+      if (els.qrImg) {
+        els.qrImg.src = 'https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=' + encodeURIComponent(url);
+      }
+    }
+
     async function loadQr() {
+      const fallback = window.location.origin + '/guest.html?code=' + code;
+      setGuestQr(fallback);
       try {
-        const res = await fetch(`/api/rooms/${code}/qr`);
+        const res = await fetch('/api/rooms/' + code + '/qr');
         const data = await res.json();
         if (data.qr) els.qrImg.src = data.qr;
-        if (data.url) { els.guestUrlText.textContent = data.url; els.guestLink.href = data.url; }
+        if (data.url) setGuestQr(data.url);
       } catch (_) {}
     }
 
@@ -178,6 +205,7 @@
       if (!state) return;
       els.title.textContent = state.title || 'Ведущий';
       els.phase.textContent = phaseLabel(state.phase);
+      els.code.textContent = state.code || code;
       renderBoard();
       renderCurrent();
       renderPlayers();
@@ -186,8 +214,8 @@
     function renderBoard() {
       const board = state.board || [];
       const cols = Math.max(board.length, 1);
-      els.boardHeader.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
-      els.boardBody.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+      els.boardHeader.style.gridTemplateColumns = 'repeat(' + cols + ', 1fr)';
+      els.boardBody.style.gridTemplateColumns = 'repeat(' + cols + ', 1fr)';
       els.boardHeader.innerHTML = '';
       els.boardBody.innerHTML = '';
       board.forEach(cat => els.boardHeader.appendChild(el('div', { class: 'board-cat', text: cat.name })));
@@ -196,9 +224,6 @@
           const qq = cat.questions[r];
           const cls = ['board-cell'];
           if (!qq || qq.played) cls.push('played'); else cls.push('clickable');
-          if (qq?.type === 'cat') cls.push('special-cat');
-          if (qq?.type === 'auction') cls.push('special-auction');
-          if (qq?.type === 'double') cls.push('special-double');
           els.boardBody.appendChild(el('div', {
             class: cls.join(' '),
             text: (!qq || qq.played) ? '' : String(qq.value),
@@ -209,7 +234,7 @@
     }
 
     function addBtn(text, cls, fn) {
-      els.curControls.appendChild(el('button', { class: `btn ${cls}`, text, onclick: fn }));
+      els.curControls.appendChild(el('button', { class: 'btn ' + cls, text, onclick: fn }));
     }
 
     function renderCurrent() {
@@ -234,20 +259,20 @@
       if (phase.startsWith('final')) {
         els.curMeta.textContent = 'ФИНАЛ';
         els.curQ.textContent = state.final?.question || full?.pack?.final?.question || '…';
-        els.curA.textContent = full?.pack?.final?.answer ? `Ответ: ${full.pack.final.answer}` : '';
+        els.curA.textContent = full?.pack?.final?.answer ? ('Ответ: ' + full.pack.final.answer) : '';
         if (phase === 'final_bets') addBtn('Закрыть ставки', 'btn-gold', () => emit('host:lockFinalBets'));
         if (phase === 'final_answers' || phase === 'final_question') {
           (state.players || []).forEach(p => {
-            addBtn(`${p.name} ✓`, 'btn-primary btn-sm', () => emit('host:judgeFinal', { playerId: p.id, correct: true }));
-            addBtn(`${p.name} ✗`, 'btn-danger btn-sm', () => emit('host:judgeFinal', { playerId: p.id, correct: false }));
+            addBtn(p.name + ' ✓', 'btn-primary btn-sm', () => emit('host:judgeFinal', { playerId: p.id, correct: true }));
+            addBtn(p.name + ' ✗', 'btn-danger btn-sm', () => emit('host:judgeFinal', { playerId: p.id, correct: false }));
           });
         }
         return;
       }
 
-      els.curMeta.textContent = `${c.categoryName} · ${c.value} · ${c.type || 'normal'}`;
-      els.curQ.textContent = c.question || '';
-      els.curA.textContent = (full?.currentFull?.answer || c.answer) ? `Ответ: ${full?.currentFull?.answer || c.answer}` : '';
+      els.curMeta.textContent = (c.categoryName || '') + ' · ' + (c.value || '') + ' · ' + (c.type || 'normal');
+      els.curQ.textContent = c.question || (phase === 'special' ? (c.type === 'cat' ? 'МЕШОК — передайте другому' : 'ТОРГ') : '');
+      els.curA.textContent = (full?.currentFull?.answer || c.answer) ? ('Ответ: ' + (full?.currentFull?.answer || c.answer)) : '';
 
       if (c.type === 'cat' && !c.catPassedTo) {
         els.curControls.appendChild(el('div', { class: 'dim', text: 'Передать «Мешок»:', style: 'width:100%;margin-bottom:6px' }));
@@ -257,14 +282,14 @@
         els.curControls.appendChild(el('div', { class: 'dim', text: 'Победитель торга:', style: 'width:100%;margin-bottom:6px' }));
         (state.players || []).forEach(p => {
           addBtn(p.name, 'btn-ghost btn-sm', async () => {
-            const stake = prompt(`Ставка для ${p.name} (≥ ${c.value})`, String(c.value));
+            const stake = prompt('Ставка для ' + p.name + ' (≥ ' + c.value + ')', String(c.value));
             if (stake == null) return;
             await emit('host:setAuctionWinner', { playerId: p.id, stake: Number(stake) });
           });
         });
       }
 
-      if (['question', 'buzzer'].includes(phase) || (c.type === 'cat' && c.catPassedTo) || (c.type === 'auction' && c.auctionWinnerId)) {
+      if (['question', 'buzzer', 'special'].includes(phase) || (c.type === 'cat' && c.catPassedTo) || (c.type === 'auction' && c.auctionWinnerId)) {
         if (!state.buzzerOpen && phase !== 'answering') addBtn('Открыть кнопку', 'btn-primary', () => emit('host:openBuzzer'));
         if (state.buzzerOpen) addBtn('Закрыть кнопку', 'btn-ghost', () => emit('host:closeBuzzer'));
       }
@@ -272,7 +297,7 @@
         addBtn('Правильно', 'btn-primary', () => emit('host:judge', { correct: true }));
         addBtn('Неправильно', 'btn-danger', () => emit('host:judge', { correct: false }));
       }
-      if (phase === 'question' && !state.buzzerOpen) addBtn('Снова открыть кнопку', 'btn-gold', () => emit('host:reopenBuzzer'));
+      if (!state.buzzerOpen && state.current) addBtn('Снова открыть кнопку', 'btn-gold', () => emit('host:reopenBuzzer'));
       addBtn('Показать ответ', 'btn-ghost', () => emit('host:revealAnswer'));
       addBtn('Завершить вопрос', 'btn-ghost', () => emit('host:endQuestion'));
     }
@@ -293,7 +318,7 @@
           }),
           el('button', {
             class: 'btn btn-ghost btn-sm', text: '×',
-            onclick: async () => { if (confirm(`Удалить ${p.name}?`)) await emit('host:removePlayer', { playerId: p.id }); }
+            onclick: async () => { if (confirm('Удалить ' + p.name + '?')) await emit('host:removePlayer', { playerId: p.id }); }
           })
         ]));
       });
