@@ -126,10 +126,8 @@
         return;
       }
 
-      els.tvLink.href = new URL('/tv.html?code=' + encodeURIComponent(code), location.href).href;
-      els.guestLink.href = new URL('/guest.html?code=' + encodeURIComponent(code), location.href).href;
-      els.tvLink.textContent = 'ТВ-экран ↗';
-      els.guestLink.textContent = 'Страница игрока ↗';
+      els.tvLink.href = '/tv.html?code=' + code;
+      els.guestLink.href = '/guest.html?code=' + code;
       els.code.textContent = code;
       setGuestQr(window.location.origin + '/guest.html?code=' + code);
 
@@ -162,7 +160,7 @@
     }
 
     function setGuestQr(url) {
-      if (els.guestUrlText) els.guestUrlText.textContent = 'Ссылка для игроков: ' + url;
+      if (els.guestUrlText) els.guestUrlText.textContent = url;
       if (els.guestLink) els.guestLink.href = url;
       if (els.qrImg) {
         els.qrImg.src = 'https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=' + encodeURIComponent(url);
@@ -173,14 +171,11 @@
       const fallback = window.location.origin + '/guest.html?code=' + code;
       setGuestQr(fallback);
       try {
-        const res = await fetch('/api/rooms/' + encodeURIComponent(code) + '/qr');
+        const res = await fetch('/api/rooms/' + code + '/qr');
         const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'QR API недоступен');
         if (data.qr) els.qrImg.src = data.qr;
         if (data.url) setGuestQr(data.url);
-      } catch (e) {
-        if (els.guestUrlText) els.guestUrlText.textContent += ' · QR-сервер временно недоступен, используйте ссылку или код.';
-      }
+      } catch (_) {}
     }
 
     $('#btnStart').onclick = () => emit('host:start');
@@ -268,8 +263,17 @@
         if (phase === 'final_bets') addBtn('Закрыть ставки', 'btn-gold', () => emit('host:lockFinalBets'));
         if (phase === 'final_answers' || phase === 'final_question') {
           (state.players || []).forEach(p => {
-            addBtn(p.name + ' ✓', 'btn-primary btn-sm', () => emit('host:judgeFinal', { playerId: p.id, correct: true }));
-            addBtn(p.name + ' ✗', 'btn-danger btn-sm', () => emit('host:judgeFinal', { playerId: p.id, correct: false }));
+            const answer = full?.finalAnswers?.[p.id];
+            const judged = full?.finalJudged?.[p.id] !== undefined;
+            els.curControls.appendChild(el('div', {
+              class: 'dim',
+              text: p.name + ': ' + (answer || 'ответ не отправлен') + (judged ? ' · оценён' : ''),
+              style: 'width:100%;padding:6px 0;border-bottom:1px solid var(--border-soft)'
+            }));
+            if (!judged) {
+              addBtn(p.name + ' ✓', 'btn-primary btn-sm', () => emit('host:judgeFinal', { playerId: p.id, correct: true }));
+              addBtn(p.name + ' ✗', 'btn-danger btn-sm', () => emit('host:judgeFinal', { playerId: p.id, correct: false }));
+            }
           });
         }
         return;
