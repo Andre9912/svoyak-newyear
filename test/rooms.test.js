@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createRoom } = require('../server/rooms');
+const { createDefaultPack } = require('../server/defaultPack');
 
 test('question starts closed and server grants only one buzzer winner', () => {
   const room = createRoom();
@@ -71,4 +72,21 @@ test('final answer can be judged only once per player', () => {
   assert.equal(player.score, 150);
   assert.equal(room.judgeFinal(player.id, false).ok, false);
   assert.equal(player.score, 150);
+});
+
+test('default pack has two complete rounds and a final', () => {
+  const pack = createDefaultPack();
+  assert.equal(pack.rounds.length, 2);
+  for (const round of pack.rounds) {
+    assert.equal(round.categories.length, 5);
+    for (const cat of round.categories) assert.equal(cat.questions.length, 5);
+  }
+  assert.ok(pack.final.question && pack.final.answer);
+});
+
+test('invalid imported packs are rejected without replacing the current pack', () => {
+  const room = createRoom();
+  const original = room.pack;
+  assert.equal(room.loadPack({ rounds: [] }).ok, false);
+  assert.equal(room.pack, original);
 });
