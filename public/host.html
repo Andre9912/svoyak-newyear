@@ -298,7 +298,10 @@
         });
       }
 
-      if (['question', 'buzzer', 'special'].includes(phase) || (c.type === 'cat' && c.catPassedTo) || (c.type === 'auction' && c.auctionWinnerId)) {
+      const canOpenBuzzer = c.type === 'normal' || c.type === 'double'
+        || (c.type === 'cat' && !!c.catPassedTo)
+        || (c.type === 'auction' && !!c.auctionWinnerId);
+      if (canOpenBuzzer && ['question', 'buzzer', 'special'].includes(phase)) {
         if (!state.buzzerOpen && phase !== 'answering') addBtn('Открыть кнопку', 'btn-primary', () => emit('host:openBuzzer'));
         if (state.buzzerOpen) addBtn('Закрыть кнопку', 'btn-ghost', () => emit('host:closeBuzzer'));
       }
