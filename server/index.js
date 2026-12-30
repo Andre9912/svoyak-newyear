@@ -14,6 +14,7 @@ const PORT = process.env.PORT || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
 
 const app = express();
+app.set('trust proxy', 1);
 const server = http.createServer(app);
 const io = new Server(server, {
   cors: { origin: '*', methods: ['GET', 'POST'] },
@@ -52,7 +53,9 @@ app.get('/api/rooms/:code', (req, res) => {
 app.get('/api/rooms/:code/qr', async (req, res) => {
   const room = getRoom(req.params.code);
   if (!room) return res.status(404).json({ error: 'Комната не найдена' });
-  const base = `${req.protocol}://${req.get('host')}`;
+  const proto = (req.get('x-forwarded-proto') || req.protocol || 'https').split(',')[0].trim();
+  const host = (req.get('x-forwarded-host') || req.get('host') || '').split(',')[0].trim();
+  const base = `${proto}://${host}`;
   const url = `${base}/guest.html?code=${room.code}`;
   try {
     const dataUrl = await QRCode.toDataURL(url, {
