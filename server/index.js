@@ -53,18 +53,22 @@ app.get('/api/rooms/:code', (req, res) => {
 app.get('/api/rooms/:code/qr', async (req, res) => {
   const room = getRoom(req.params.code);
   if (!room) return res.status(404).json({ error: 'Комната не найдена' });
-  const proto = (req.get('x-forwarded-proto') || req.protocol || 'https').split(',')[0].trim();
-  const host = (req.get('x-forwarded-host') || req.get('host') || '').split(',')[0].trim();
+  const proto = String(req.get('x-forwarded-proto') || req.protocol || 'https').split(',')[0].trim().replace(/[^a-z]/gi, '') || 'https';
+  const host = String(req.get('x-forwarded-host') || req.get('host') || '').split(',')[0].trim();
+  if (!host || /[\\s/]/.test(host)) return res.status(400).json({ error: 'Не удалось определить публичный адрес сервера' });
   const base = `${proto}://${host}`;
-  const url = `${base}/guest.html?code=${room.code}`;
+  const url = new URL(`/guest.html?code=${encodeURIComponent(room.code)}`, base).toString();
   try {
     const dataUrl = await QRCode.toDataURL(url, {
-      width: 320, margin: 2,
-      color: { dark: '#0a1f14', light: '#f5f0e6' }
+      width: 360, margin: 3,
+      color: { dark: '#07111f', light: '#ffffff' },
+      errorCorrectionLevel: 'H'
     });
+    res.set('Cache-Control', 'no-store');
     res.json({ qr: dataUrl, url });
   } catch (e) {
-    res.status(500).json({ error: 'QR error' });
+    console.error('QR generation failed', e);
+    res.status(500).json({ error: 'Не удалось создать QR-код' });
   }
 });
 

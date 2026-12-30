@@ -113,6 +113,8 @@ class Room {
   setChooser(id) { if (id && this.players.has(id)) this.chooserId = id; }
 
   startGame() {
+    for (const round of (this.pack.rounds || [])) for (const cat of (round.categories || [])) for (const q of (cat.questions || [])) q.played = false;
+    for (const player of this.players.values()) player.score = 0;
     this.phase = 'playing';
     this.roundIndex = 0;
     this.current = null;
@@ -127,7 +129,7 @@ class Room {
 
   setRound(idx) {
     const rounds = this.pack.rounds || [];
-    if (idx < 0 || idx >= rounds.length) return;
+    if (!Number.isInteger(idx) || idx < 0 || idx >= rounds.length) return { ok: false, error: 'Такого раунда нет' };
     this.roundIndex = idx;
     this.current = null;
     this.phase = 'playing';
@@ -135,10 +137,22 @@ class Room {
     this.buzzWinnerId = null;
     this.excludedFromBuzz.clear();
     this.answerRevealed = false;
+    return { ok: true };
   }
 
   loadPack(pack) {
-    if (!pack || !pack.rounds || !Array.isArray(pack.rounds)) return { ok: false, error: 'Некорректный пакет' };
+    if (!pack || !Array.isArray(pack.rounds) || pack.rounds.length < 1) return { ok: false, error: 'В пакете должен быть хотя бы один раунд' };
+    for (const [ri, round] of pack.rounds.entries()) {
+      if (!round || !Array.isArray(round.categories) || round.categories.length < 1) return { ok: false, error: 'В раунде ' + (ri + 1) + ' нет категорий' };
+      for (const [ci, cat] of round.categories.entries()) {
+        if (!cat || typeof cat.name !== 'string' || !cat.name.trim() || !Array.isArray(cat.questions) || cat.questions.length !== 5) return { ok: false, error: 'В каждой категории должно быть имя и ровно 5 вопросов (раунд ' + (ri + 1) + ', категория ' + (ci + 1) + ')' };
+        for (const [qi, q] of cat.questions.entries()) {
+          if (!q || typeof q.text !== 'string' || !q.text.trim() || typeof q.answer !== 'string' || !q.answer.trim() || !Number.isFinite(Number(q.value)) || Number(q.value) <= 0) return { ok: false, error: 'Проверьте текст, ответ и стоимость вопроса ' + (qi + 1) };
+          if (!['normal', 'cat', 'auction', 'double'].includes(q.type || 'normal')) return { ok: false, error: 'Неизвестный тип вопроса: ' + q.type };
+        }
+      }
+    }
+    if (!pack.final || typeof pack.final.question !== 'string' || !pack.final.question.trim() || typeof pack.final.answer !== 'string' || !pack.final.answer.trim()) return { ok: false, error: 'В пакете должен быть финальный вопрос с ответом' };
     this.pack = pack;
     this.roundIndex = 0;
     this.current = null;
@@ -147,6 +161,7 @@ class Room {
   }
 
   selectQuestion(catIdx, qIdx) {
+    if (this.phase !== 'playing' || this.current) return { ok: false, error: 'Сначала завершите текущий вопрос' };
     const round = this.pack.rounds[this.roundIndex];
     if (!round) return { ok: false, error: 'Нет раунда' };
     const cat = round.categories[catIdx];
@@ -164,13 +179,8 @@ class Room {
     this.excludedFromBuzz.clear();
     this.answerRevealed = false;
     this.current.questionRevealed = (type === 'normal' || type === 'double');
-    if (type === 'normal' || type === 'double') {
-      this.phase = 'buzzer';
-      this.buzzerOpen = true;
-    } else {
-      this.phase = 'special';
-      this.buzzerOpen = false;
-    }
+    this.phase = (type === 'normal' || type === 'double') ? 'question' : 'special';
+    this.buzzerOpen = false;
     this.log('select_question', { catIdx, qIdx, type });
     return { ok: true };
   }
@@ -183,7 +193,7 @@ class Room {
   }
 
   openBuzzer() {
-    if (!this.current) return { ok: false, error: 'Нет открытого вопроса' };
+    if (!this.current || !['question', 'special'].includes(this.phase)) return { ok: false, error: 'Сейчас нельзя открыть кнопку' };
     this.current.questionRevealed = true;
     if (this.phase === 'special') this.phase = 'question';
     if (this.current.type === 'cat' && !this.current.catPassedTo) return { ok: false, error: 'Сначала передайте «Мешок»' };
@@ -222,8 +232,7 @@ class Room {
   }
 
   reopenBuzzer() {
-    if (!this.current) return { ok: false, error: 'Нет вопроса' };
-    this.excludedFromBuzz.clear();
+    if (!this.current || !['question', 'revealed', 'buzzer'].includes(this.phase)) return { ok: false, error: 'Нет активного вопроса' };
     this.buzzWinnerId = null;
     this.current.questionRevealed = true;
     this.buzzerOpen = true;
@@ -233,7 +242,7 @@ class Room {
   }
 
   judge(correct) {
-    if (!this.current || !this.buzzWinnerId) return { ok: false, error: 'Некому судить' };
+    if (!this.current || !this.buzzWinnerId || this.phase !== 'answering') return { ok: false, error: 'Сейчас нет ответа для судейства' };
     const player = this.players.get(this.buzzWinnerId);
     if (!player) return { ok: false, error: 'Игрок не найден' };
     let value = this.current.value;
@@ -332,6 +341,7 @@ class Room {
   setFinalAnswer(playerId, answer) {
     if (this.phase !== 'final_answers' && this.phase !== 'final_question') return { ok: false, error: 'Сейчас нельзя' };
     if (!this.players.has(playerId)) return { ok: false, error: 'Игрок не найден' };
+    if (this.finalJudged.has(playerId)) return { ok: false, error: 'Ответ уже оценён' };
     const text = String(answer || '').trim().slice(0, 200);
     if (!text) return { ok: false, error: 'Введите ответ' };
     this.finalAnswers.set(playerId, text);
@@ -340,7 +350,10 @@ class Room {
   }
 
   judgeFinal(playerId, correct) {
+    if (this.phase !== 'final_answers' || !this.finalLocked) return { ok: false, error: 'Сначала закройте ставки и покажите финальный вопрос' };
     if (!this.players.has(playerId)) return { ok: false, error: 'Игрок не найден' };
+    if (this.finalJudged.has(playerId)) return { ok: false, error: 'Ответ этого игрока уже оценён' };
+    if (!this.finalAnswers.has(playerId)) return { ok: false, error: 'Игрок ещё не отправил финальный ответ' };
     const bet = this.finalBets.get(playerId) || 0;
     const p = this.players.get(playerId);
     if (correct) p.score += bet; else p.score -= bet;

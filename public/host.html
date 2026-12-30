@@ -263,8 +263,19 @@
         if (phase === 'final_bets') addBtn('Закрыть ставки', 'btn-gold', () => emit('host:lockFinalBets'));
         if (phase === 'final_answers' || phase === 'final_question') {
           (state.players || []).forEach(p => {
-            addBtn(p.name + ' ✓', 'btn-primary btn-sm', () => emit('host:judgeFinal', { playerId: p.id, correct: true }));
-            addBtn(p.name + ' ✗', 'btn-danger btn-sm', () => emit('host:judgeFinal', { playerId: p.id, correct: false }));
+            const answer = full?.finalAnswers?.[p.id];
+            const judged = full?.finalJudged?.[p.id] !== undefined;
+            els.curControls.appendChild(el('div', {
+              class: 'dim',
+              text: p.name + ': ' + (answer || 'ответ не отправлен') + (judged ? ' · оценён' : ''),
+              style: 'width:100%;padding:6px 0;border-bottom:1px solid var(--border-soft)'
+            }));
+            if (!judged && answer) {
+              addBtn(p.name + ' ✓', 'btn-primary btn-sm', () => emit('host:judgeFinal', { playerId: p.id, correct: true }));
+              addBtn(p.name + ' ✗', 'btn-danger btn-sm', () => emit('host:judgeFinal', { playerId: p.id, correct: false }));
+            } else if (!judged) {
+              els.curControls.appendChild(el('span', { class: 'dim', text: 'Оценка появится после ответа', style: 'font-size:12px;padding:4px 0' }));
+            }
           });
         }
         return;
@@ -289,7 +300,10 @@
         });
       }
 
-      if (['question', 'buzzer', 'special'].includes(phase) || (c.type === 'cat' && c.catPassedTo) || (c.type === 'auction' && c.auctionWinnerId)) {
+      const canOpenBuzzer = c.type === 'normal' || c.type === 'double'
+        || (c.type === 'cat' && !!c.catPassedTo)
+        || (c.type === 'auction' && !!c.auctionWinnerId);
+      if (canOpenBuzzer && ['question', 'buzzer', 'special'].includes(phase)) {
         if (!state.buzzerOpen && phase !== 'answering') addBtn('Открыть кнопку', 'btn-primary', () => emit('host:openBuzzer'));
         if (state.buzzerOpen) addBtn('Закрыть кнопку', 'btn-ghost', () => emit('host:closeBuzzer'));
       }
