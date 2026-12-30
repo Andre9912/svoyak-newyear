@@ -173,8 +173,8 @@
         els.qrImg.removeAttribute('src');
         els.qrImg.alt = 'Не удалось загрузить QR-код. Используйте короткую ссылку ниже.';
       };
-      // PNG генерируется самим сервером. Не зависит от внешних QR API.
-      els.qrImg.src = '/api/rooms/' + encodeURIComponent(code) + '/qr.png?v=' + Date.now();
+      // QR генерируется внешним QR-сервисом, чтобы не зависеть от локального PNG-эндпоинта.
+      els.qrImg.src = 'https://api.qrserver.com/v1/create-qr-code/?size=360x360&format=png&margin=12&data=' + encodeURIComponent(url);
     }
 
     $('#btnStart').onclick = () => emit('host:start');
