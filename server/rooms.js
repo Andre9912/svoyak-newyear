@@ -129,7 +129,7 @@ class Room {
 
   setRound(idx) {
     const rounds = this.pack.rounds || [];
-    if (idx < 0 || idx >= rounds.length) return;
+    if (!Number.isInteger(idx) || idx < 0 || idx >= rounds.length) return { ok: false, error: 'Такого раунда нет' };
     this.roundIndex = idx;
     this.current = null;
     this.phase = 'playing';
@@ -137,6 +137,7 @@ class Room {
     this.buzzWinnerId = null;
     this.excludedFromBuzz.clear();
     this.answerRevealed = false;
+    return { ok: true };
   }
 
   loadPack(pack) {
