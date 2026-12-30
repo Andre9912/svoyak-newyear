@@ -58,47 +58,82 @@ a:hover { text-decoration: underline; }
 
 .board-header, .board {
   display: grid;
-  gap: 6px;
+  gap: 8px;
 }
 .board-cat {
   text-align: center;
   font-weight: 700;
-  font-size: 12px;
-  padding: 6px 4px;
+  font-size: 14px;
+  padding: 10px 6px;
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: 8px;
   color: var(--gold);
 }
 
-/* Компактные ячейки — как раньше, без огромного aspect-ratio */
+/* Базовые ячейки — для ТВ крупные, заполняют сетку */
 .board-cell {
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 48px;
-  min-height: 40px;
-  max-height: 52px;
-  padding: 4px;
   background: var(--bg-card);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 10px;
   font-weight: 800;
-  font-size: 16px;
+  font-size: clamp(18px, 2.8vw, 32px);
   color: var(--cream);
   cursor: default;
   user-select: none;
+  min-height: 0;
+  height: 100%;
 }
 .board-cell.clickable { cursor: pointer; }
-.board-cell.clickable:hover { border-color: var(--gold); box-shadow: 0 0 10px rgba(212,175,55,.2); }
-.board-cell.played { opacity: 0.3; }
+.board-cell.clickable:hover { border-color: var(--gold); box-shadow: 0 0 12px rgba(212,175,55,.25); }
+.board-cell.played { opacity: 0.28; }
 
-/* У ведущего ещё компактнее */
+/* ТВ: табло на весь экран, без скролла */
+.board-wrap {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+.tv-board {
+  flex: 1;
+  grid-auto-rows: 1fr;
+  min-height: 0;
+  height: 100%;
+  gap: 10px;
+}
+.tv-board .board-cell {
+  height: 100%;
+  min-height: 0;
+  max-height: none;
+  font-size: clamp(20px, 3.2vw, 36px);
+}
+.tv-board + .board-header,
+.board-wrap .board-header {
+  flex-shrink: 0;
+}
+.board-wrap .board-header {
+  margin-bottom: 8px;
+}
+.board-wrap .board-cat {
+  font-size: clamp(13px, 1.8vw, 18px);
+  padding: 10px 6px;
+}
+
+/* Ведущий: компактные ячейки, чтобы всё влезало без прокрутки */
+.host-board {
+  gap: 5px;
+}
 .host-board .board-cell {
   height: 40px;
   min-height: 36px;
   max-height: 44px;
   font-size: 14px;
+  border-radius: 8px;
 }
 .host-board .board-cat {
   padding: 5px 3px;
