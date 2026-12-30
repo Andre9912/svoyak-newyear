@@ -1,0 +1,72 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { createRoom } = require('../server/rooms');
+
+test('question starts closed and server grants only one buzzer winner', () => {
+  const room = createRoom();
+  const a = room.addPlayer('Аня').player;
+  const b = room.addPlayer('Борис').player;
+  room.startGame();
+  assert.equal(room.selectQuestion(0, 0).ok, true);
+  assert.equal(room.phase, 'question');
+  assert.equal(room.buzzerOpen, false);
+  assert.equal(room.openBuzzer().ok, true);
+  assert.equal(room.buzz(a.id).ok, true);
+  assert.equal(room.buzz(b.id).ok, false);
+  assert.equal(room.buzzWinnerId, a.id);
+});
+
+test('wrong answer deducts points and blocks same player from buzzing again', () => {
+  const room = createRoom();
+  const a = room.addPlayer('Аня').player;
+  const b = room.addPlayer('Борис').player;
+  room.startGame();
+  room.selectQuestion(0, 0);
+  room.openBuzzer();
+  room.buzz(a.id);
+  const judged = room.judge(false);
+  assert.equal(judged.ok, true);
+  assert.equal(a.score, -100);
+  assert.equal(room.buzzerOpen, true);
+  assert.equal(room.buzz(a.id).status, 'excluded');
+  assert.equal(room.buzz(b.id).ok, true);
+});
+
+test('correct answer awards points and marks the tile as played', () => {
+  const room = createRoom();
+  const player = room.addPlayer('Аня').player;
+  room.startGame();
+  room.selectQuestion(0, 0);
+  room.openBuzzer();
+  room.buzz(player.id);
+  assert.equal(room.judge(true).ok, true);
+  assert.equal(player.score, 100);
+  assert.equal(room.phase, 'revealed');
+  assert.equal(room.pack.rounds[0].categories[0].questions[0].played, true);
+});
+
+test('starting a fresh game resets played tiles', () => {
+  const room = createRoom();
+  const player = room.addPlayer('Аня').player;
+  room.startGame();
+  room.selectQuestion(0, 0);
+  room.openBuzzer();
+  room.buzz(player.id);
+  room.judge(true);
+  room.endQuestion();
+  room.startGame();
+  assert.equal(room.pack.rounds[0].categories[0].questions[0].played, false);
+});
+
+test('final answer can be judged only once per player', () => {
+  const room = createRoom();
+  const player = room.addPlayer('Аня').player;
+  player.score = 100;
+  room.startFinal();
+  room.setFinalBet(player.id, 50);
+  room.lockFinalBets();
+  assert.equal(room.judgeFinal(player.id, true).ok, true);
+  assert.equal(player.score, 150);
+  assert.equal(room.judgeFinal(player.id, false).ok, false);
+  assert.equal(player.score, 150);
+});
