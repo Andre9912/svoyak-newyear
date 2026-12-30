@@ -126,7 +126,8 @@
     const q = getQuery();
     const code = (q.code || '').toUpperCase();
     let state = null;
-    const socket = connectSocket();
+    let socket = null;
+    let joined = false;
 
     const els = {
       gameTitle: $('#gameTitle'), roundName: $('#roundName'), phaseBadge: $('#phaseBadge'),
@@ -137,24 +138,127 @@
       qValue: $('#qValue'), qText: $('#qText'), qAnswer: $('#qAnswer'), qWinner: $('#qWinner')
     };
 
-    if (!code) {
-      document.body.innerHTML = '<p style="padding:40px;text-align:center">Укажите код комнаты: ?code=XXXXX</p>';
-    } else {
-      socket.emit('join', { code, role: 'tv' }, (res) => {
-        if (!res?.ok) {
-          document.body.innerHTML = `<p style="padding:40px;text-align:center">${res?.error || 'Ошибка'}</p>`;
+    function showBoot(msg) {
+      let boot = document.getElementById('bootScreen');
+      if (!boot) {
+        boot = document.createElement('div');
+        boot.id = 'bootScreen';
+        boot.style.cssText = 'position:fixed;inset:0;z-index:100000;background:#0a1f14;color:#f5f0e6;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;text-align:center;font-size:22px;';
+        document.body.appendChild(boot);
+      }
+      boot.style.display = 'flex';
+      boot.innerHTML = '<div style="font-size:28px;font-weight:700;margin-bottom:12px">Новогодний Свояк</div><div style="color:#a8b5a0">' + msg + '</div>';
+    }
+    function hideBoot() {
+      const boot = document.getElementById('bootScreen');
+      if (boot) boot.style.display = 'none';
+    }
+
+    async function wakeServer() {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 90000);
+      try {
+        showBoot('Подключение к серверу…<br><span style="font-size:16px">Если сервер спал — подождите до минуты</span>');
+        await fetch('/api/health', { signal: ctrl.signal, cache: 'no-store' });
+        return true;
+      } catch (e) {
+        showBoot('Сервер не отвечает. Повтор через 3 сек…');
+        return false;
+      } finally {
+        clearTimeout(t);
+      }
+    }
+
+    function doJoin() {
+      return new Promise((resolve) => {
+        if (!socket || !socket.connected) {
+          resolve({ ok: false, error: 'Нет соединения' });
           return;
         }
-        state = res.state;
-        render();
-        loadQr();
+        const timer = setTimeout(() => resolve({ ok: false, error: 'Таймаут входа' }), 20000);
+        socket.emit('join', { code, role: 'tv' }, (res) => {
+          clearTimeout(timer);
+          resolve(res || { ok: false, error: 'Нет ответа' });
+        });
       });
     }
 
-    socket.on('state', (s) => { state = s; render(); });
-    socket.on('players:update', (players) => {
-      if (state) { state.players = players; renderPlayers(); }
-    });
+    async function connectAndJoin() {
+      if (!code) {
+        showBoot('Укажите код комнаты в ссылке:<br>?code=XXXXX');
+        return;
+      }
+
+      for (let i = 0; i < 5; i++) {
+        const ok = await wakeServer();
+        if (ok) break;
+        await new Promise(r => setTimeout(r, 3000));
+        if (i === 4) {
+          showBoot('Не удалось достучаться до сервера.<br>Откройте сайт на ноутбуке, подождите загрузки,<br>затем обновите эту страницу на ТВ.');
+          return;
+        }
+      }
+
+      showBoot('Соединение…');
+
+      socket = io({
+        transports: ['polling', 'websocket'],
+        reconnection: true,
+        reconnectionAttempts: 30,
+        reconnectionDelay: 1500,
+        reconnectionDelayMax: 8000,
+        timeout: 30000,
+        forceNew: true
+      });
+
+      socket.on('connect', async () => {
+        showBoot('Вход в комнату…');
+        const res = await doJoin();
+        if (res?.ok) {
+          joined = true;
+          state = res.state;
+          hideBoot();
+          render();
+          loadQr();
+        } else {
+          showBoot((res?.error || 'Ошибка входа') + '<br>Повтор…');
+          setTimeout(async () => {
+            const res2 = await doJoin();
+            if (res2?.ok) {
+              joined = true;
+              state = res2.state;
+              hideBoot();
+              render();
+              loadQr();
+            } else {
+              showBoot((res2?.error || 'Не вошли') + '<br>Обновите страницу через 10 сек');\n            }
+          }, 2000);
+        }
+      });
+
+      socket.on('disconnect', () => {
+        joined = false;
+        showBoot('Связь пропала. Переподключение…');
+      });
+
+      socket.on('connect_error', () => {
+        showBoot('Ошибка сети. Пробуем ещё…');
+      });
+
+      socket.on('state', (s) => {
+        state = s;
+        if (joined) {
+          hideBoot();
+          render();
+        }
+      });
+
+      socket.on('players:update', (players) => {
+        if (state) { state.players = players; renderPlayers(); }
+      });
+    }
+
+    connectAndJoin();
 
     async function loadQr() {
       try {
@@ -186,7 +290,6 @@
       if (isFinished) renderFinished();
       renderOverlay();
 
-      // Вопрос — отдельный полноэкранный слой, табло не видно
       const overlayOn = els.overlay && !els.overlay.classList.contains('hidden');
       if (overlayOn) {
         els.boardView.classList.add('hidden');
