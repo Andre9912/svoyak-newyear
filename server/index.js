@@ -65,6 +65,10 @@ const qrOptions = {
   errorCorrectionLevel: 'M'
 };
 
+app.get('/tv/:code', (req, res) => {
+  res.redirect(302, '/tv.html?code=' + encodeURIComponent(String(req.params.code || '').toUpperCase()));
+});
+
 app.get('/g/:code', (req, res) => {
   res.redirect(302, '/guest.html?code=' + encodeURIComponent(String(req.params.code || '').toUpperCase()));
 });
