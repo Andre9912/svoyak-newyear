@@ -127,7 +127,10 @@
         return;
       }
 
-      els.tvLink.href = '/tv.html?code=' + code;
+      const tvUrl = window.location.origin + '/tv/' + encodeURIComponent(code);
+      els.tvLink.href = tvUrl;
+      els.tvLink.textContent = tvUrl;
+      els.tvLink.title = 'Открыть ТВ-экран: ' + tvUrl;
       els.guestLink.href = '/guest.html?code=' + code;
       els.code.textContent = code;
       setGuestQr(window.location.origin + '/guest.html?code=' + code);
