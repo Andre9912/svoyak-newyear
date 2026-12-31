@@ -88,6 +88,7 @@
 
   <script src="/socket.io/socket.io.js"></script>
   <script src="/js/client.js"></script>
+  <script src="/js/sounds.js"></script>
   <script>
     const q = getQuery();
     let code = (q.code || '').toUpperCase();
@@ -149,7 +150,17 @@
       else socket.on('connect', tryJoin);
     }
 
-    socket.on('state', (s) => { state = { ...state, ...s }; render(); });
+    let _prevPhase = null;
+    socket.on('state', (s) => {
+      const prev = _prevPhase;
+      state = { ...state, ...s };
+      _prevPhase = s.phase;
+      if (window.Sfx) {
+        if (s.phase === 'special' && prev !== 'special') Sfx.special();
+        if (s.phase === 'finished' && prev !== 'finished') Sfx.win();
+      }
+      render();
+    });
     socket.on('state:full', (s) => { full = s; state = s; render(); });
     socket.on('players:update', (players) => {
       if (state) { state.players = players; renderPlayers(); }
@@ -162,29 +173,20 @@
     function setGuestQr(url) {
       if (els.guestUrlText) els.guestUrlText.textContent = url;
       if (els.guestLink) els.guestLink.href = url;
+      if (els.qrImg) {
+        els.qrImg.src = 'https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=' + encodeURIComponent(url);
+      }
     }
 
-    function loadQr() {
-      const url = window.location.origin + '/g/' + encodeURIComponent(code);
-      setGuestQr(url);
-      if (!els.qrImg) return;
-      els.qrImg.alt = 'QR-код для входа в игру';
-      els.qrImg.onerror = () => {
-        els.qrImg.removeAttribute('src');
-        els.qrImg.alt = 'Не удалось загрузить QR-код. Используйте короткую ссылку ниже.';
-      };
-      // Сначала генерируем QR своим сервером, внешний сервис — только запасной вариант.
-      els.qrImg.dataset.fallbackTried = '0';
-      els.qrImg.onerror = () => {
-        if (els.qrImg.dataset.fallbackTried === '0') {
-          els.qrImg.dataset.fallbackTried = '1';
-          els.qrImg.src = 'https://api.qrserver.com/v1/create-qr-code/?size=360x360&format=png&margin=12&data=' + encodeURIComponent(url);
-          return;
-        }
-        els.qrImg.removeAttribute('src');
-        els.qrImg.alt = 'QR не загрузился. Введите ссылку вручную: ' + url;
-      };
-      els.qrImg.src = '/api/rooms/' + encodeURIComponent(code) + '/qr.png?v=' + Date.now();
+    async function loadQr() {
+      const fallback = window.location.origin + '/guest.html?code=' + code;
+      setGuestQr(fallback);
+      try {
+        const res = await fetch('/api/rooms/' + code + '/qr');
+        const data = await res.json();
+        if (data.qr) els.qrImg.src = data.qr;
+        if (data.url) setGuestQr(data.url);
+      } catch (_) {}
     }
 
     $('#btnStart').onclick = () => emit('host:start');
@@ -207,6 +209,7 @@
       if (!name) {
         if (!confirm('Имя не указано — взять лидера по очкам?')) return;
       } else if (!confirm('Объявить победителем: ' + name + '?')) return;
+      if (window.Sfx) Sfx.win();
       await emit('host:finishGame', { winnerName: name || undefined });
     };
 
@@ -236,7 +239,7 @@
           els.boardBody.appendChild(el('div', {
             class: cls.join(' '),
             text: (!qq || qq.played) ? '' : String(qq.value),
-            onclick: () => { if (qq && !qq.played) emit('host:selectQuestion', { categoryIndex: cIdx, questionIndex: r }); }
+            onclick: () => { if (qq && !qq.played) { if (window.Sfx) Sfx.select(); emit('host:selectQuestion', { categoryIndex: cIdx, questionIndex: r }); } }
           }));
         });
       }
@@ -272,19 +275,8 @@
         if (phase === 'final_bets') addBtn('Закрыть ставки', 'btn-gold', () => emit('host:lockFinalBets'));
         if (phase === 'final_answers' || phase === 'final_question') {
           (state.players || []).forEach(p => {
-            const answer = full?.finalAnswers?.[p.id];
-            const judged = full?.finalJudged?.[p.id] !== undefined;
-            els.curControls.appendChild(el('div', {
-              class: 'dim',
-              text: p.name + ': ' + (answer || 'ответ не отправлен') + (judged ? ' · оценён' : ''),
-              style: 'width:100%;padding:6px 0;border-bottom:1px solid var(--border-soft)'
-            }));
-            if (!judged && answer) {
-              addBtn(p.name + ' ✓', 'btn-primary btn-sm', () => emit('host:judgeFinal', { playerId: p.id, correct: true }));
-              addBtn(p.name + ' ✗', 'btn-danger btn-sm', () => emit('host:judgeFinal', { playerId: p.id, correct: false }));
-            } else if (!judged) {
-              els.curControls.appendChild(el('span', { class: 'dim', text: 'Оценка появится после ответа', style: 'font-size:12px;padding:4px 0' }));
-            }
+            addBtn(p.name + ' ✓', 'btn-primary btn-sm', () => { if (window.Sfx) Sfx.correct(); emit('host:judgeFinal', { playerId: p.id, correct: true }); });
+            addBtn(p.name + ' ✗', 'btn-danger btn-sm', () => { if (window.Sfx) Sfx.wrong(); emit('host:judgeFinal', { playerId: p.id, correct: false }); });
           });
         }
         return;
@@ -309,16 +301,13 @@
         });
       }
 
-      const canOpenBuzzer = c.type === 'normal' || c.type === 'double'
-        || (c.type === 'cat' && !!c.catPassedTo)
-        || (c.type === 'auction' && !!c.auctionWinnerId);
-      if (canOpenBuzzer && ['question', 'buzzer', 'special'].includes(phase)) {
+      if (['question', 'buzzer', 'special'].includes(phase) || (c.type === 'cat' && c.catPassedTo) || (c.type === 'auction' && c.auctionWinnerId)) {
         if (!state.buzzerOpen && phase !== 'answering') addBtn('Открыть кнопку', 'btn-primary', () => emit('host:openBuzzer'));
         if (state.buzzerOpen) addBtn('Закрыть кнопку', 'btn-ghost', () => emit('host:closeBuzzer'));
       }
       if (phase === 'answering' && state.buzzWinnerId) {
-        addBtn('Правильно', 'btn-primary', () => emit('host:judge', { correct: true }));
-        addBtn('Неправильно', 'btn-danger', () => emit('host:judge', { correct: false }));
+        addBtn('Правильно', 'btn-primary', () => { if (window.Sfx) Sfx.correct(); emit('host:judge', { correct: true }); });
+        addBtn('Неправильно', 'btn-danger', () => { if (window.Sfx) Sfx.wrong(); emit('host:judge', { correct: false }); });
       }
       if (!state.buzzerOpen && state.current) addBtn('Снова открыть кнопку', 'btn-gold', () => emit('host:reopenBuzzer'));
       addBtn('Показать ответ', 'btn-ghost', () => emit('host:revealAnswer'));
@@ -347,6 +336,7 @@
       });
     }
 
+    document.body.addEventListener('click', function once(){ if(window.Sfx) Sfx.unlock(); document.body.removeEventListener('click', once); }, {once:true});
     init();
   </script>
 </body>
