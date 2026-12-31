@@ -1,0 +1,25 @@
+name: Keep Render Awake
+
+on:
+  schedule:
+    # каждые 5 минут — чтобы free-tier Render реже засыпал
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping health
+        env:
+          # Задай в GitHub → Settings → Secrets and variables → Actions
+          # Variables: RENDER_URL = https://ТВОЙ-СЕРВИС.onrender.com
+          RENDER_URL: ${{ vars.RENDER_URL }}
+        run: |
+          if [ -z "$RENDER_URL" ]; then
+            echo "RENDER_URL не задан. Добавь variable RENDER_URL в настройках репозитория."
+            exit 0
+          fi
+          URL="${RENDER_URL%/}/api/health"
+          echo "GET $URL"
+          curl -fsS --max-time 90 "$URL" || curl -fsS --max-time 90 "$URL" || true
