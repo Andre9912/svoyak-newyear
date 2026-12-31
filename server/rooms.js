@@ -179,8 +179,6 @@ class Room {
     this.excludedFromBuzz.clear();
     this.answerRevealed = false;
     this.current.questionRevealed = (type === 'normal' || type === 'double');
-    // Обычные вопросы и «Риск ×2» сразу открывают buzzer всем игрокам.
-    // Спецвопросы сначала требуют разрешить механику «Мешка» или «Торга».
     if (type === 'normal' || type === 'double') {
       this.phase = 'buzzer';
       this.buzzerOpen = true;
@@ -239,8 +237,11 @@ class Room {
   }
 
   reopenBuzzer() {
-    if (!this.current || !['question', 'revealed', 'buzzer'].includes(this.phase)) return { ok: false, error: 'Нет активного вопроса' };
+    if (!this.current || !['question', 'revealed', 'buzzer', 'answering'].includes(this.phase)) {
+      return { ok: false, error: 'Нет активного вопроса' };
+    }
     this.buzzWinnerId = null;
+    this.excludedFromBuzz.clear();
     this.current.questionRevealed = true;
     this.buzzerOpen = true;
     this.phase = 'buzzer';
@@ -296,6 +297,10 @@ class Room {
     if (!this.current || this.current.type !== 'cat') return { ok: false, error: 'Это не «Мешок»' };
     if (!this.players.has(toPlayerId)) return { ok: false, error: 'Игрок не найден' };
     this.current.catPassedTo = toPlayerId;
+    this.current.questionRevealed = true;
+    this.phase = 'answering';
+    this.buzzWinnerId = toPlayerId;
+    this.buzzerOpen = false;
     return { ok: true };
   }
 
@@ -306,6 +311,10 @@ class Room {
     if (!Number.isFinite(s) || s < this.current.value) return { ok: false, error: 'Ставка должна быть ≥ номинала' };
     this.current.auctionWinnerId = playerId;
     this.current.auctionStake = Math.round(s);
+    this.current.questionRevealed = true;
+    this.phase = 'answering';
+    this.buzzWinnerId = playerId;
+    this.buzzerOpen = false;
     return { ok: true };
   }
 
@@ -406,12 +415,15 @@ class Room {
 
     let currentPublic = null;
     if (this.current) {
+      const t = this.current.type || 'normal';
+      const showMod = this.phase === 'special' && (t === 'cat' || t === 'auction');
       currentPublic = {
         categoryName: this.current.categoryName,
-        question: (this.current.questionRevealed && ['special','question','buzzer','answering','revealed'].includes(this.phase)) ? this.current.question : null,
-        value: this.current.type === 'auction' && this.current.auctionStake != null ? this.current.auctionStake : this.current.value,
-        type: this.current.type || 'normal',
-        modifier: this.modifierLabel(this.current.type),
+        question: (this.current.questionRevealed && ['special','question','buzzer','answering','revealed'].includes(this.phase))
+          ? this.current.question : null,
+        value: t === 'auction' && this.current.auctionStake != null ? this.current.auctionStake : this.current.value,
+        type: showMod ? t : (t === 'normal' || t === 'double' ? 'normal' : t),
+        modifier: showMod ? this.modifierLabel(t) : null,
         questionRevealed: !!this.current.questionRevealed,
         answer: this.answerRevealed ? this.current.answer : null,
         catPassedTo: this.current.catPassedTo || null,
@@ -439,7 +451,7 @@ class Room {
 
     return {
       code: this.code, title: this.pack.title || this.title, phase: this.phase,
-      roundIndex: this.roundIndex, roundName: round?.name || `Раунд ${this.roundIndex + 1}`,
+      roundIndex: this.roundIndex, roundName: round?.name || ('Раунд ' + (this.roundIndex + 1)),
       board, players: this.getPlayersPublic(), chooserId: this.chooserId,
       current: currentPublic, buzzerOpen: this.buzzerOpen, buzzWinnerId: this.buzzWinnerId,
       buzzWinnerName: buzzName, answerRevealed: this.answerRevealed,
@@ -451,20 +463,16 @@ class Room {
 
   fullState() {
     const pub = this.publicState();
-    const round = this.pack.rounds?.[this.roundIndex] || null;
-    const boardHost = round ? round.categories.map(cat => ({
-      name: cat.name,
-      questions: cat.questions.map(q => ({ value: q.value, played: !!q.played, type: q.type || 'normal' }))
-    })) : [];
     return {
       ...pub,
-      board: boardHost,
-      hostToken: this.hostToken, pack: this.pack, currentFull: this.current,
+      hostToken: this.hostToken,
+      pack: this.pack,
+      currentFull: this.current,
       excludedFromBuzz: Array.from(this.excludedFromBuzz),
       finalBets: Object.fromEntries(this.finalBets),
       finalAnswers: Object.fromEntries(this.finalAnswers),
       finalJudged: Object.fromEntries(this.finalJudged),
-      history: this.history.slice(-50)
+      finalLocked: this.finalLocked
     };
   }
 }
