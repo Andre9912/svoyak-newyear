@@ -51,10 +51,12 @@ app.get('/api/rooms/:code', (req, res) => {
 });
 
 function publicGuestUrl(req, code) {
-  const proto = String(req.get('x-forwarded-proto') || req.protocol || 'https').split(',')[0].trim().replace(/[^a-z]/gi, '') || 'https';
-  const host = String(req.get('x-forwarded-host') || req.get('host') || '').split(',')[0].trim();
-  if (!host || /[\\s/]/.test(host)) throw new Error('Не удалось определить публичный адрес сервера');
-  return new URL(`/g/${encodeURIComponent(code)}`, `${proto}://${host}`).toString();
+  let proto = String(req.get('x-forwarded-proto') || req.protocol || 'https').split(',')[0].trim().toLowerCase();
+  if (proto !== 'http' && proto !== 'https') proto = 'https';
+  let host = String(req.get('x-forwarded-host') || req.get('host') || '').split(',')[0].trim();
+  host = host.replace(/\s/g, '').split('/')[0];
+  if (!host) host = 'localhost';
+  return proto + '://' + host + '/g/' + encodeURIComponent(String(code || '').toUpperCase());
 }
 
 const qrOptions = {
@@ -63,19 +65,26 @@ const qrOptions = {
   errorCorrectionLevel: 'M'
 };
 
-// Короткая ссылка для гостей. QR ведёт сюда, затем открывается обычная страница входа.
 app.get('/g/:code', (req, res) => {
   res.redirect(302, '/guest.html?code=' + encodeURIComponent(String(req.params.code || '').toUpperCase()));
 });
 
-// PNG отдаётся напрямую в img, без промежуточного JSON и сторонних QR-сервисов.
 app.get('/api/rooms/:code/qr.png', async (req, res) => {
   const room = getRoom(req.params.code);
   if (!room) return res.status(404).type('text').send('Комната не найдена');
   try {
     const url = publicGuestUrl(req, room.code);
-    const png = await QRCode.toBuffer(url, { ...qrOptions, type: 'png' });
-    res.set({ 'Cache-Control': 'no-store', 'Content-Type': 'image/png' });
+    const png = await QRCode.toBuffer(url, {
+      width: 420,
+      margin: 3,
+      errorCorrectionLevel: 'M',
+      color: { dark: '#07111f', light: '#ffffff' }
+    });
+    res.set({
+      'Cache-Control': 'no-store, no-cache, must-revalidate',
+      'Content-Type': 'image/png',
+      'Access-Control-Allow-Origin': '*'
+    });
     res.send(png);
   } catch (e) {
     console.error('QR PNG generation failed', e);
